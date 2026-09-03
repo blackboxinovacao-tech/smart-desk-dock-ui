@@ -1,0 +1,14 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: smart-desk-dock-ui:local
+    container_name: smart-desk-dock-ui
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      PORT: 3000
+    ports:
+      - "3011:3000"
