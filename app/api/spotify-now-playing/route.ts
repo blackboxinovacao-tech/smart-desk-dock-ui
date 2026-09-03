@@ -1,45 +1,18 @@
-import { getAccessToken, spotifyConfigured } from "@/lib/spotify"
+import { isAuthResponse, requireCurrentUser } from "@/lib/current-user"
+import { EMPTY_SPOTIFY_STATE, getSpotifyNowPlaying, spotifyAppConfigured } from "@/lib/spotify"
+import { unexpectedUpstreamOperationError } from "@/lib/http/operation-response"
 
-export async function GET() {
-  if (!spotifyConfigured) {
-    return Response.json({
-      isPlaying: false,
-      track: null,
-      artist: null,
-      albumArt: null,
-      mock: true,
-    })
-  }
+export async function GET(request: Request) {
+  const user = await requireCurrentUser(request)
+  if (isAuthResponse(user)) return user
+  if (!spotifyAppConfigured) return Response.json({ ...EMPTY_SPOTIFY_STATE, mock: true, spotifyAuthRequired: true })
 
   try {
-    const token = await getAccessToken()
-    const res = await fetch(
-      "https://api.spotify.com/v1/me/player/currently-playing",
-      { headers: { Authorization: `Bearer ${token}` } }
-    )
-
-    if (res.status === 204) {
-      return Response.json({ isPlaying: false, track: null, artist: null, albumArt: null })
-    }
-
-    if (!res.ok) throw new Error(`Spotify error: ${res.status}`)
-
-    const data = await res.json() as {
-      is_playing: boolean
-      item?: {
-        name: string
-        artists: Array<{ name: string }>
-        album: { images: Array<{ url: string }> }
-      }
-    }
-
-    return Response.json({
-      isPlaying: data.is_playing,
-      track:     data.item?.name                       ?? null,
-      artist:    data.item?.artists?.[0]?.name         ?? null,
-      albumArt:  data.item?.album?.images?.[0]?.url    ?? null,
-    })
-  } catch {
-    return Response.json({ isPlaying: false, track: null, artist: null, albumArt: null })
+    const playback = await getSpotifyNowPlaying(user.id)
+    return Response.json(playback ?? { ...EMPTY_SPOTIFY_STATE, mock: true, spotifyAuthRequired: true })
+  } catch (error) {
+    const operationError = unexpectedUpstreamOperationError(error, "Spotify now playing failed")
+    console.error("Spotify now-playing operation failed", { code: operationError.code, retryable: operationError.retryable })
+    return Response.json({ ...EMPTY_SPOTIFY_STATE, operationError })
   }
 }

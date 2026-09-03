@@ -1,7 +1,9 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
+import { z } from "zod"
 import { Play, Pause, SkipForward, SkipBack, Shuffle, Repeat } from "lucide-react"
+import { DockDataSourceError, useDockDataSource } from "@/components/dock-runtime-provider"
 
 type NowPlaying = {
   isPlaying: boolean
@@ -19,6 +21,13 @@ const FALLBACK: NowPlaying = {
   mock: true,
 }
 
+const spotifyBarSchema = z.object({
+  isPlaying: z.boolean(),
+  track: z.string().nullable(),
+  artist: z.string().nullable(),
+  albumArt: z.string().nullable(),
+}).passthrough()
+
 async function sendControl(action: "play" | "pause" | "next" | "previous") {
   await fetch("/api/spotify-control", {
     method: "POST",
@@ -31,34 +40,37 @@ export function SpotifyBar() {
   const [nowPlaying, setNowPlaying] = useState<NowPlaying>(FALLBACK)
 
   const fetchNowPlaying = useCallback(async () => {
-    try {
-      const res = await fetch("/api/spotify-now-playing")
-      if (res.ok) setNowPlaying(await res.json() as NowPlaying)
-    } catch {}
+    const res = await fetch("/api/spotify-now-playing")
+    if (!res.ok) throw new DockDataSourceError(res.status === 401 ? "UNAUTHORIZED" : "UPSTREAM_UNAVAILABLE")
+    const parsed = spotifyBarSchema.safeParse(await res.json())
+    if (!parsed.success) throw new DockDataSourceError("INVALID_RESPONSE")
+    return parsed.data
   }, [])
 
-  // Poll every 7 s
+  const nowPlayingSource = useDockDataSource("spotify-now-playing", fetchNowPlaying, {
+    activeOnly: false,
+    schema: spotifyBarSchema,
+  })
+
   useEffect(() => {
-    fetchNowPlaying()
-    const id = setInterval(fetchNowPlaying, 7000)
-    return () => clearInterval(id)
-  }, [fetchNowPlaying])
+    if (nowPlayingSource.data) setNowPlaying(nowPlayingSource.data)
+  }, [nowPlayingSource.data])
 
   async function handlePlayPause() {
     const action = nowPlaying.isPlaying ? "pause" : "play"
     setNowPlaying((p) => ({ ...p, isPlaying: !p.isPlaying }))
     await sendControl(action)
-    setTimeout(fetchNowPlaying, 1500)
+    setTimeout(() => nowPlayingSource.refresh(), 1500)
   }
 
   async function handleNext() {
     await sendControl("next")
-    setTimeout(fetchNowPlaying, 1500)
+    setTimeout(() => nowPlayingSource.refresh(), 1500)
   }
 
   async function handlePrevious() {
     await sendControl("previous")
-    setTimeout(fetchNowPlaying, 1500)
+    setTimeout(() => nowPlayingSource.refresh(), 1500)
   }
 
   const isMock = nowPlaying.mock
@@ -73,7 +85,7 @@ export function SpotifyBar() {
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={nowPlaying.albumArt}
-            alt={`${track} album art`}
+            alt={`Capa do álbum ${track}`}
             className="size-full object-cover"
           />
         ) : (
@@ -85,7 +97,6 @@ export function SpotifyBar() {
           </svg>
         )}
       </div>
-
       {/* Track info */}
       <div className="flex flex-col min-w-0 flex-1">
         {track ? (
@@ -99,7 +110,7 @@ export function SpotifyBar() {
           </>
         ) : (
           <span className="text-[clamp(0.65rem,1.6vw,0.8rem)] text-muted-foreground italic">
-            {isMock ? "Configure Spotify credentials" : "Nothing playing"}
+            {isMock ? "Conecte sua conta Spotify" : "Nada tocando"}
           </span>
         )}
       </div>
@@ -107,27 +118,27 @@ export function SpotifyBar() {
       {/* Playback controls */}
       <div className="flex items-center gap-[clamp(0.1rem,0.4vw,0.25rem)] shrink-0">
         <button
-          aria-label="Shuffle"
+          aria-label="Aleatório"
           disabled={isMock}
-          className="flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30 disabled:pointer-events-none"
+          className="flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring rounded-sm disabled:opacity-30 disabled:pointer-events-none"
           style={{ width: "var(--dock-control-size)", height: "var(--dock-control-size)" }}
         >
           <Shuffle className="size-(--dock-control-icon-size)" />
         </button>
         <button
           onClick={handlePrevious}
-          aria-label="Previous track"
+          aria-label="Faixa anterior"
           disabled={isMock}
-          className="flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-30 disabled:pointer-events-none"
+          className="flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring rounded-sm disabled:opacity-30 disabled:pointer-events-none"
           style={{ width: "var(--dock-control-size)", height: "var(--dock-control-size)" }}
         >
           <SkipBack className="size-[calc(var(--dock-control-icon-size)*1.15)]" fill="currentColor" />
         </button>
         <button
           onClick={handlePlayPause}
-          aria-label={nowPlaying.isPlaying ? "Pause" : "Play"}
+          aria-label={nowPlaying.isPlaying ? "Pausar" : "Tocar"}
           disabled={isMock}
-          className="flex items-center justify-center rounded-full bg-spotify text-background hover:opacity-90 transition-opacity disabled:opacity-30 disabled:pointer-events-none"
+          className="flex items-center justify-center rounded-full bg-spotify text-background hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-30 disabled:pointer-events-none"
           style={{ width: "calc(var(--dock-control-size) * 1.2)", height: "calc(var(--dock-control-size) * 1.2)" }}
         >
           {nowPlaying.isPlaying ? (
@@ -138,17 +149,17 @@ export function SpotifyBar() {
         </button>
         <button
           onClick={handleNext}
-          aria-label="Next track"
+          aria-label="Próxima faixa"
           disabled={isMock}
-          className="flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-30 disabled:pointer-events-none"
+          className="flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring rounded-sm disabled:opacity-30 disabled:pointer-events-none"
           style={{ width: "var(--dock-control-size)", height: "var(--dock-control-size)" }}
         >
           <SkipForward className="size-[calc(var(--dock-control-icon-size)*1.15)]" fill="currentColor" />
         </button>
         <button
-          aria-label="Repeat"
+          aria-label="Repetir"
           disabled={isMock}
-          className="flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30 disabled:pointer-events-none"
+          className="flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring rounded-sm disabled:opacity-30 disabled:pointer-events-none"
           style={{ width: "var(--dock-control-size)", height: "var(--dock-control-size)" }}
         >
           <Repeat className="size-(--dock-control-icon-size)" />

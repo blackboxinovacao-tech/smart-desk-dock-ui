@@ -10,12 +10,13 @@
   --dock-safe-left: env(safe-area-inset-left, 0px);
   --dock-pad-x: clamp(0.75rem, 2.4vw, 2.5rem);
   --dock-pad-y: clamp(0.4rem, 1.2vh, 0.875rem);
+  --dock-chrome-size: clamp(2.75rem, 7vh, 3.25rem);
   --dock-gap: clamp(0.75rem, 2vw, 2rem);
-  --dock-clock-size: clamp(3.2rem, 12vw, 7.5rem);
-  --dock-seconds-size: clamp(0.9rem, 2.2vw, 1.25rem);
+  --dock-clock-size: clamp(4.3rem, 15vw, 8rem);
+  --dock-seconds-size: clamp(1.1rem, 3.4vw, 2rem);
   --dock-big-number-size: clamp(2.15rem, 7.8vw, 3.75rem);
-  --dock-control-size: clamp(1.7rem, 4.2vw, 2.2rem);
-  --dock-control-icon-size: clamp(0.75rem, 1.85vw, 1.05rem);
+  --dock-control-size: clamp(2.75rem, 4.2vw, 2.75rem);
+  --dock-control-icon-size: clamp(1rem, 1.85vw, 1.15rem);
   --background: oklch(0.07 0 0);
   --foreground: oklch(0.95 0 0);
   --card: oklch(0.13 0 0);
@@ -38,7 +39,6 @@
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
   --radius: 1rem;
   --sidebar: oklch(0.13 0 0);
@@ -49,6 +49,149 @@
   --sidebar-accent-foreground: oklch(0.95 0 0);
   --sidebar-border: oklch(0.22 0 0);
   --sidebar-ring: oklch(0.72 0.19 155);
+  color-scheme: dark;
+}
+
+[data-dock-theme='blue-hour'] {
+  --background: oklch(0.095 0.018 255);
+  --foreground: oklch(0.94 0.01 245);
+  --card: oklch(0.145 0.022 255);
+  --card-foreground: oklch(0.94 0.01 245);
+  --popover: oklch(0.145 0.022 255);
+  --popover-foreground: oklch(0.94 0.01 245);
+  --primary: oklch(0.94 0.01 245);
+  --primary-foreground: oklch(0.095 0.018 255);
+  --secondary: oklch(0.215 0.026 255);
+  --secondary-foreground: oklch(0.94 0.01 245);
+  --muted: oklch(0.215 0.026 255);
+  --muted-foreground: oklch(0.62 0.025 250);
+  --border: oklch(0.29 0.03 255);
+  --input: oklch(0.29 0.03 255);
+  --sidebar: oklch(0.145 0.022 255);
+  --sidebar-foreground: oklch(0.94 0.01 245);
+  --sidebar-accent: oklch(0.215 0.026 255);
+  --sidebar-accent-foreground: oklch(0.94 0.01 245);
+  --sidebar-border: oklch(0.29 0.03 255);
+  color-scheme: dark;
+}
+
+[data-dock-theme='warm-desk'] {
+  --background: oklch(0.105 0.014 55);
+  --foreground: oklch(0.94 0.018 75);
+  --card: oklch(0.155 0.018 55);
+  --card-foreground: oklch(0.94 0.018 75);
+  --popover: oklch(0.155 0.018 55);
+  --popover-foreground: oklch(0.94 0.018 75);
+  --primary: oklch(0.94 0.018 75);
+  --primary-foreground: oklch(0.105 0.014 55);
+  --secondary: oklch(0.225 0.022 55);
+  --secondary-foreground: oklch(0.94 0.018 75);
+  --muted: oklch(0.225 0.022 55);
+  --muted-foreground: oklch(0.63 0.025 65);
+  --border: oklch(0.3 0.025 55);
+  --input: oklch(0.3 0.025 55);
+  --sidebar: oklch(0.155 0.018 55);
+  --sidebar-foreground: oklch(0.94 0.018 75);
+  --sidebar-accent: oklch(0.225 0.022 55);
+  --sidebar-accent-foreground: oklch(0.94 0.018 75);
+  --sidebar-border: oklch(0.3 0.025 55);
+  color-scheme: dark;
+}
+
+[data-dock-theme='paper-light'] {
+  --background: oklch(0.965 0.012 85);
+  --foreground: oklch(0.22 0.012 65);
+  --card: oklch(0.925 0.014 85);
+  --card-foreground: oklch(0.22 0.012 65);
+  --popover: oklch(0.925 0.014 85);
+  --popover-foreground: oklch(0.22 0.012 65);
+  --primary: oklch(0.22 0.012 65);
+  --primary-foreground: oklch(0.965 0.012 85);
+  --secondary: oklch(0.87 0.018 85);
+  --secondary-foreground: oklch(0.22 0.012 65);
+  --muted: oklch(0.87 0.018 85);
+  --muted-foreground: oklch(0.46 0.025 65);
+  --border: oklch(0.78 0.022 80);
+  --input: oklch(0.78 0.022 80);
+  --destructive: oklch(0.52 0.2 27);
+  --destructive-foreground: oklch(0.965 0.012 85);
+  --sidebar: oklch(0.925 0.014 85);
+  --sidebar-foreground: oklch(0.22 0.012 65);
+  --sidebar-accent: oklch(0.87 0.018 85);
+  --sidebar-accent-foreground: oklch(0.22 0.012 65);
+  --sidebar-border: oklch(0.78 0.022 80);
+  color-scheme: light;
+}
+
+[data-dock-accent='green'] {
+  --accent: oklch(0.72 0.19 155);
+  --accent-foreground: oklch(0.09 0.01 155);
+  --ring: oklch(0.72 0.19 155);
+  --sidebar-primary: oklch(0.72 0.19 155);
+  --sidebar-primary-foreground: oklch(0.09 0.01 155);
+}
+
+[data-dock-accent='cyan'] {
+  --accent: oklch(0.74 0.14 205);
+  --accent-foreground: oklch(0.1 0.018 220);
+  --ring: oklch(0.74 0.14 205);
+  --sidebar-primary: oklch(0.74 0.14 205);
+  --sidebar-primary-foreground: oklch(0.1 0.018 220);
+}
+
+[data-dock-accent='blue'] {
+  --accent: oklch(0.67 0.18 255);
+  --accent-foreground: oklch(0.97 0.008 250);
+  --ring: oklch(0.67 0.18 255);
+  --sidebar-primary: oklch(0.67 0.18 255);
+  --sidebar-primary-foreground: oklch(0.97 0.008 250);
+}
+
+[data-dock-accent='amber'] {
+  --accent: oklch(0.78 0.16 75);
+  --accent-foreground: oklch(0.14 0.025 60);
+  --ring: oklch(0.78 0.16 75);
+  --sidebar-primary: oklch(0.78 0.16 75);
+  --sidebar-primary-foreground: oklch(0.14 0.025 60);
+}
+
+[data-dock-accent='magenta'] {
+  --accent: oklch(0.68 0.2 330);
+  --accent-foreground: oklch(0.97 0.008 330);
+  --ring: oklch(0.68 0.2 330);
+  --sidebar-primary: oklch(0.68 0.2 330);
+  --sidebar-primary-foreground: oklch(0.97 0.008 330);
+}
+
+:root[data-dock-layout='compact'] {
+  --dock-pad-x: clamp(0.5rem, 1.8vw, 1.4rem);
+  --dock-pad-y: clamp(0.25rem, 0.8vh, 0.5rem);
+  --dock-gap: clamp(0.5rem, 1.2vw, 1rem);
+  --dock-clock-size: clamp(3.1rem, 12vw, 6.5rem);
+  --dock-seconds-size: clamp(0.85rem, 2.6vw, 1.45rem);
+  --dock-control-size: clamp(2.5rem, 3.8vw, 2.5rem);
+}
+
+:root[data-dock-layout='focus'] {
+  --dock-pad-x: clamp(0.8rem, 2.6vw, 2.7rem);
+  --dock-pad-y: clamp(0.45rem, 1.4vh, 1rem);
+  --dock-gap: clamp(0.85rem, 2.5vw, 2.25rem);
+  --dock-clock-size: clamp(4.6rem, 16vw, 8.5rem);
+  --dock-seconds-size: clamp(1.1rem, 3.6vw, 2.1rem);
+  --dock-control-size: clamp(2.8rem, 4.6vw, 3rem);
+}
+
+:root[data-dock-layout='focus'] .layout-secondary {
+  opacity: 0.72;
+}
+
+.night-dock-surface {
+  --background: oklch(0.07 0 0);
+  --foreground: oklch(0.72 0 0);
+  --muted: oklch(0.16 0 0);
+  --muted-foreground: oklch(0.48 0 0);
+  --border: oklch(0.2 0 0);
+  color-scheme: dark;
 }
 
 @media (orientation: landscape) and (max-height: 340px) {
@@ -59,8 +202,8 @@
     --dock-clock-size: clamp(2.35rem, 10vw, 4.2rem);
     --dock-seconds-size: clamp(0.7rem, 1.8vw, 0.95rem);
     --dock-big-number-size: clamp(1.7rem, 6.6vw, 2.6rem);
-    --dock-control-size: clamp(1.5rem, 3.8vw, 1.9rem);
-    --dock-control-icon-size: clamp(0.65rem, 1.6vw, 0.88rem);
+    --dock-control-size: clamp(2.5rem, 3.8vw, 2.5rem);
+    --dock-control-icon-size: clamp(0.9rem, 1.6vw, 1rem);
   }
 }
 
@@ -72,8 +215,8 @@
     --dock-clock-size: clamp(2.8rem, 11vw, 5.5rem);
     --dock-seconds-size: clamp(0.78rem, 2vw, 1.05rem);
     --dock-big-number-size: clamp(1.95rem, 7.1vw, 3rem);
-    --dock-control-size: clamp(1.6rem, 4vw, 2rem);
-    --dock-control-icon-size: clamp(0.7rem, 1.7vw, 0.95rem);
+    --dock-control-size: clamp(2.6rem, 4vw, 2.6rem);
+    --dock-control-icon-size: clamp(0.95rem, 1.7vw, 1.05rem);
   }
 }
 
@@ -85,8 +228,8 @@
     --dock-clock-size: clamp(3.2rem, 12vw, 7.5rem);
     --dock-seconds-size: clamp(0.9rem, 2.2vw, 1.25rem);
     --dock-big-number-size: clamp(2.15rem, 7.8vw, 3.75rem);
-    --dock-control-size: clamp(1.7rem, 4.2vw, 2.2rem);
-    --dock-control-icon-size: clamp(0.75rem, 1.85vw, 1.05rem);
+    --dock-control-size: clamp(2.75rem, 4.2vw, 2.75rem);
+    --dock-control-icon-size: clamp(1rem, 1.85vw, 1.15rem);
   }
 }
 
@@ -116,7 +259,6 @@
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -133,11 +275,19 @@
 }
 
 @layer base {
+  html,
+  body {
+    min-height: 100%;
+    overscroll-behavior: none;
+  }
+
   * {
     @apply border-border outline-ring/50;
   }
+
   body {
     @apply bg-background text-foreground;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -150,6 +300,25 @@
   scrollbar-width: none;
 }
 
+/* Delimited lists inside a dock panel keep the carousel itself fixed. */
+.dock-list-scroll {
+  scrollbar-color: oklch(0.35 0 0) transparent;
+  scrollbar-width: thin;
+}
+
+.dock-list-scroll::-webkit-scrollbar {
+  width: 0.3rem;
+}
+
+.dock-list-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dock-list-scroll::-webkit-scrollbar-thumb {
+  background: oklch(0.35 0 0);
+  border-radius: 9999px;
+}
+
 .dock-px {
   padding-left: calc(var(--dock-pad-x) + var(--dock-safe-left));
   padding-right: calc(var(--dock-pad-x) + var(--dock-safe-right));
@@ -160,33 +329,44 @@
   padding-bottom: calc(var(--dock-pad-y) + var(--dock-safe-bottom));
 }
 
-/* Pomodoro alarm animations */
-@keyframes pomodoro-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
+/* Productivity completion animations */
+@keyframes productivity-complete {
+  0%, 100% { transform: scale(1); opacity: 0.55; }
+  50% { transform: scale(1.05); opacity: 0.95; }
 }
 
-@keyframes pomodoro-pulse {
-  0%, 100% { transform: scale(1); opacity: 0.6; }
-  50% { transform: scale(1.08); opacity: 1; }
+@keyframes alert-icon {
+  0%, 100% { transform: rotate(0deg); opacity: 1; }
+  25% { transform: rotate(-8deg); opacity: 0.82; }
+  75% { transform: rotate(8deg); opacity: 0.82; }
 }
 
-@keyframes pomodoro-alarm {
-  0%, 100% { transform: scale(1); }
-  10% { transform: scale(1.02); }
-  20% { transform: scale(0.98); }
-  30% { transform: scale(1.01); }
-  40% { transform: scale(1); }
+.animate-productivity-complete {
+  animation: productivity-complete 1.8s ease-in-out infinite;
 }
 
-.animate-pomodoro-blink {
-  animation: pomodoro-blink 1s ease-in-out infinite;
+.animate-alert-icon {
+  animation: alert-icon 1.2s ease-in-out infinite;
 }
 
-.animate-pomodoro-pulse {
-  animation: pomodoro-pulse 1.5s ease-in-out infinite;
+@keyframes finance-ticker-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
 }
 
-.animate-pomodoro-alarm {
-  animation: pomodoro-alarm 0.6s ease-in-out infinite;
+.finance-ticker-track {
+  animation: finance-ticker-scroll 18s linear infinite;
+  will-change: transform;
+}
+
+/* NightDock's low-power policy also removes background animation work. */
+:root[data-dock-power='low'] .finance-ticker-track,
+:root[data-dock-power='low'] .animate-productivity-complete,
+:root[data-dock-power='low'] .animate-alert-icon {
+  animation: none;
+  will-change: auto;
+}
+
+:root[data-dock-power='low'] * {
+  scroll-behavior: auto !important;
 }

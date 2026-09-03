@@ -1,21 +1,38 @@
-import { spotifyConfigured, spotifyControl, type SpotifyAction } from "@/lib/spotify"
+import { isAuthResponse, requireCurrentUser } from "@/lib/current-user"
+import { spotifyAppConfigured, spotifyControl } from "@/lib/spotify"
+import { operationErrorResponse, parseJsonBody, unexpectedUpstreamOperationError } from "@/lib/http/operation-response"
+import { spotifyControlInputSchema } from "@/lib/operations/contracts"
+import { upstreamError } from "@/lib/operations/errors"
 
 export async function POST(req: Request) {
-  if (!spotifyConfigured) {
-    return Response.json({ error: "Spotify not configured" }, { status: 503 })
+  const user = await requireCurrentUser(req)
+  if (isAuthResponse(user)) return user
+
+  if (!spotifyAppConfigured) {
+    return operationErrorResponse(
+      upstreamError("SPOTIFY_NOT_CONFIGURED", "Spotify not configured", { retryable: false }),
+      { status: 503 },
+    )
   }
 
-  const { action } = await req.json() as { action: SpotifyAction }
-
-  if (!["play", "pause", "next", "previous"].includes(action)) {
-    return Response.json({ error: "Invalid action" }, { status: 400 })
-  }
+  const parsed = await parseJsonBody(req, spotifyControlInputSchema)
+  if (!parsed.ok) return operationErrorResponse(parsed.error)
+  const { action, state, repeatState, volumePercent, deviceId, play, contextUri } = parsed.value
 
   try {
-    await spotifyControl(action)
+    const ok = await spotifyControl(user.id, action, { state, repeatState, volumePercent, deviceId, play, contextUri })
+    if (!ok) {
+      return operationErrorResponse({
+        code: "SPOTIFY_AUTH_REQUIRED",
+        category: "authorization",
+        message: "Spotify account is not connected",
+        retryable: false,
+      }, { status: 401, extra: { spotifyAuthRequired: true } })
+    }
     return Response.json({ ok: true })
   } catch (err) {
-    console.error("Spotify control error:", err)
-    return Response.json({ error: "Playback control failed" }, { status: 502 })
+    const operationError = unexpectedUpstreamOperationError(err, "Playback control failed")
+    console.error("Spotify control error", { code: operationError.code, retryable: operationError.retryable })
+    return operationErrorResponse(operationError)
   }
 }

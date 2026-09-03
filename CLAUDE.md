@@ -8,7 +8,7 @@ Minimalist productivity dashboard optimized for a landscape phone screen (667 px
 
 ```bash
 pnpm install
-pnpm dev          # http://localhost:3000
+pnpm dev          # http://localhost:3001
 ```
 
 ### Required environment variables (`/.env.local`)
@@ -25,22 +25,37 @@ SPOTIFY_REFRESH_TOKEN=
 WEATHER_LAT=       # default: -15.886953  (Brasília)
 WEATHER_LON=       # default: -47.813873
 WEATHER_TIMEZONE=  # default: America/Sao_Paulo
+WEATHER_LOCATION=  # default: Brasília
+
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REFRESH_TOKEN=
+GOOGLE_CALENDAR_ID=        # default: primary
+GOOGLE_CALENDAR_TIMEZONE=  # default: WEATHER_TIMEZONE or America/Sao_Paulo
+
+HOME_ASSISTANT_URL=
+HOME_ASSISTANT_TOKEN=
+HOME_ASSISTANT_ENTITIES=   # comma-separated favorites, e.g. light.sala,switch.tomada_mesa,scene.movie_mode
+
+FINANCE_API_URL=      # e.g. http://127.0.0.1:3001
+FINANCE_API_TOKEN=    # bearer token from paridade-risco-mobile, preferred
+FINANCE_API_USER_ID=  # alternative for local trusted use
 ```
 
 #### Getting Spotify credentials
 
 1. Create an app at developer.spotify.com → copy Client ID and Secret
-2. Add redirect URI: `http://127.0.0.1:3000/callback` (note: `localhost` is blocked since Nov 2025)
+2. Add redirect URI: `http://127.0.0.1:3001/callback` (note: `localhost` is blocked since Nov 2025)
 3. Authorize (replace `YOUR_CLIENT_ID`):
    ```
-   https://accounts.spotify.com/authorize?client_id=YOUR_CLIENT_ID&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fcallback&scope=user-read-playback-state%20user-modify-playback-state
+   https://accounts.spotify.com/authorize?client_id=YOUR_CLIENT_ID&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A3001%2Fcallback&scope=user-read-playback-state%20user-modify-playback-state%20playlist-read-private
    ```
 4. Copy `code` from the redirect URL, then exchange for a refresh token:
    ```bash
    curl.exe -X POST https://accounts.spotify.com/api/token \
      -u "CLIENT_ID:CLIENT_SECRET" \
      -H "Content-Type: application/x-www-form-urlencoded" \
-     -d "grant_type=authorization_code&code=CODE&redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fcallback"
+     -d "grant_type=authorization_code&code=CODE&redirect_uri=http%3A%2F%2F127.0.0.1%3A3001%2Fcallback"
    ```
 5. Copy `refresh_token` from the response into `.env.local`
 
@@ -50,21 +65,20 @@ WEATHER_TIMEZONE=  # default: America/Sao_Paulo
 
 ### App layout — `app/page.tsx`
 
-Single-page app with a **4-panel horizontal carousel** (snap scroll). Each panel occupies 100 vw × 100 dvh. Edge tap zones (8 px) advance/retreat the carousel.
-
-State that lives in `page.tsx` (lifted because it spans panels):
-- Pomodoro cycle (via `usePomodoro`)
-- Alarms CRUD + firing logic (via `useAlarms`)
-- Free timer and stopwatch
+Single-page app with a **8-panel horizontal carousel** (snap scroll). Each panel occupies the viewport width and available dock height.
 
 ### Panels (left → right)
 
 | # | Component | Description |
 |---|-----------|-------------|
-| 1 | `ClockWeather` | Live clock, weather (temp / high-low / condition) |
-| 2 | `ProductivityHub` | Tabbed: Pomodoro · Timer · Stopwatch |
-| 3 | `Agenda` | Daily event list (currently mock data) |
-| 4 | `AlarmsView` | Alarm CRUD — lists, enables/disables, fires overlay |
+| 1 | `TodayPanel` | Clock, context phrase, next event, compact weather |
+| 2 | `NightDock` | Low-brightness clock mode for night/inactive use |
+| 3 | `WeatherForecast` | Current weather and forecast |
+| 4 | `ProductivityHub` | Tabbed: Pomodoro · Timer · Stopwatch |
+| 5 | `CalendarPage` | Monthly calendar and daily events from Google Calendar when configured |
+| 6 | `HomeAssistantPanel` | Home Assistant favorites: lights, switches, covers, scenes, scripts |
+| 7 | `FinancePanel` | Compact investment portfolio from paridade-risco-mobile |
+| 8 | `SpotifyExpandedPanel` | Expanded Spotify playback, devices, volume, and playlists |
 
 ### Persistent bottom bar
 
@@ -77,35 +91,45 @@ State that lives in `page.tsx` (lifted because it spans panels):
 ```
 app/
   page.tsx                   Main page — carousel + lifted state
-  layout.tsx                 Root layout (Vercel Analytics, theme)
+  layout.tsx                 Root layout (metadata, fonts, theme)
   globals.css                Tailwind 4 theme tokens (OKLCH)
   api/
-    weather/route.ts          GET  → { temp, high, low, description, condition }
+    calendar-events/route.ts  GET  → { events }
+    calendar-list/route.ts    GET  → { calendars }
+    finance/summary/route.ts  GET  → compact portfolio summary
+    home-assistant/entities/   GET  → { entities }
+    home-assistant/service/    POST { entityId, action, brightness? }
+    weather/route.ts          GET  → { temp, high, low, description, condition, forecast, hourly? }
     spotify-now-playing/      GET  → { isPlaying, track, artist, albumArt }
-    spotify-control/          POST { action } → forwards to Spotify Web API
+    spotify-control/route.ts  POST { action } → forwards to Spotify Web API
 
 components/
-  clock-weather.tsx
+  today-panel.tsx
+  night-dock.tsx
+  weather-forecast.tsx
+  finance-panel.tsx
+  home-assistant-panel.tsx
   productivity-hub.tsx
   agenda.tsx
-  alarms-view.tsx
-  alarm-modal.tsx            Add/edit alarm dialog
-  alarm-overlay.tsx          Full-screen firing overlay (snooze / stop)
+  settings-panel.tsx
   spotify-bar.tsx            Bottom playback bar
-  theme-provider.tsx
+  dock-theme-provider.tsx     Applies and synchronizes per-user appearance presets
   ui/                        shadcn components (50+)
 
 hooks/
-  use-pomodoro.ts            State machine: idle → running → finished, 4-cycle sequence
-  use-alarms.ts              CRUD + localStorage persistence
+  use-mobile.ts
+  use-toast.ts
 
 lib/
   spotify.ts                 getAccessToken(), spotifyControl(), spotifyConfigured flag
-  alarms.ts                  Alarm type, DayOfWeek, ALARM_SOUNDS constants
+  google-calendar.ts         OAuth, calendar list fetch, event fetch + normalization
+  finance.ts                 server-side paridade-risco-mobile API proxy helpers
+  home-assistant.ts          server-side Home Assistant API wrapper
+  calendar-settings.ts       selected Google Calendar ids in localStorage
+  dock-settings.ts           night mode settings in localStorage
   utils.ts                   cn() (clsx + tailwind-merge)
 
 public/
-  sounds/alarm/              5 alarm sound files
   sounds/pomodoro/           3 pomodoro completion chimes
 ```
 
@@ -121,11 +145,19 @@ public/
 
 ### Adding a new API route
 
-Create `app/api/<name>/route.ts` and export named functions (`GET`, `POST`, etc.). Keep Spotify helpers in `lib/spotify.ts`, not inline.
+Create `app/api/<name>/route.ts` and export named functions (`GET`, `POST`, etc.). Keep Spotify helpers in `lib/spotify.ts` and Google Calendar helpers in `lib/google-calendar.ts`, not inline.
 
-### Alarm system
+### Google Calendar mock/real split
 
-`useAlarms` persists to `localStorage` key `"focus-dock-alarms"`. The 1-second tick in `page.tsx` compares `HH:MM` against enabled alarms; a `firedThisMinute` ref prevents double-firing. Snooze adds 10 minutes to `nextSnooze` on the alarm object.
+`lib/google-calendar.ts` exports `googleCalendarConfigured` (true when client id, client secret, and refresh token are present). Calendar API routes return `{ mock: true }` when not configured. The settings panel can list connected calendars and stores the selected ids in `localStorage`.
+
+### Home Assistant mock/real split
+
+`lib/home-assistant.ts` exports `homeAssistantConfigured` (true when URL and token are present). Home Assistant API routes return `{ mock: true }` when not configured. The browser never receives the HA token; service calls go through `app/api/home-assistant/service/route.ts`.
+
+### Finance mock/real split
+
+`lib/finance.ts` exports `financeConfigured` (true when `FINANCE_API_URL` is present). The browser only calls `/api/finance/summary`; the dock server forwards to `paridade-risco-mobile` endpoints and returns mock data when not configured. Use `FINANCE_API_TOKEN` or `FINANCE_API_USER_ID` when the upstream API needs an authenticated user.
 
 ### Spotify mock/real split
 
@@ -149,9 +181,9 @@ Local state flips immediately on button click → command sent → `setTimeout(f
 
 ## Known Limitations / Future Work
 
-- **Agenda is hardcoded mock data.** Next step: integrate Google Calendar API or CalDAV.
 - **Weather location is static.** Could be made configurable via settings panel.
-- **No settings UI.** Pomodoro durations, weather city, theme are not user-configurable at runtime.
+- **Settings UI is partial.** Calendar, night mode, alerts, weather and appearance presets are configurable; brightness still needs UI.
 - **Spotify requires Premium** for playback control (play/pause/skip).
 - **No PWA offline support.** Service worker not implemented; weather/Spotify fail without network.
-- **`spotify-player.tsx` and `pomodoro-timer.tsx`** in `components/` are leftover scaffolding — not used in the main page.
+- **iOS Home Screen behavior still needs device validation.** Manifest/icons and safe-area code are in place, but fullscreen behavior should be checked on a real iPhone/iPad.
+- **Apple platform alert limitations.** iOS/iPadOS support for web vibration is limited or absent, notification permission must be requested from explicit user action, and reliable background/audio alerts should always have a visual fallback.
