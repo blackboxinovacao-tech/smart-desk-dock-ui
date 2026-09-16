@@ -99,7 +99,7 @@ GOOGLE_CALENDAR_TIMEZONE=America/Sao_Paulo
 HOME_ASSISTANT_ALLOWED_HOSTS=host.docker.internal
 ```
 
-O banco de produção é o PostgreSQL local do próprio Docker. Não coloque `DATABASE_URL` do Neon neste arquivo: o compose monta a URL interna usando `POSTGRES_*` e conecta o app ao serviço `db` pela rede privada do Compose. O volume `smart-desk-dock-postgres` mantém os dados quando o container é recriado.
+No ambiente oficial gerenciado pelo Arcane, use o PostgreSQL existente `smart-desk-dock-db` na rede externa `smart-desk-dock_default`. Configure `DATABASE_URL` somente no Arcane, no formato `postgresql://USUARIO:SENHA@smart-desk-dock-db:5432/NOME_DO_BANCO`. Não use `localhost:5432` nem o banco local da porta 3001; não crie outro PostgreSQL nem copie dados automaticamente.
 
 Gere valores independentes para `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET` e `APP_ENCRYPTION_KEY`:
 

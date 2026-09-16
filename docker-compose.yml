@@ -13,11 +13,13 @@ services:
       NODE_ENV: production
       PORT: 3000
       HOSTNAME: 0.0.0.0
+      BETTER_AUTH_URL: http://localhost:3011
+      DATABASE_URL: postgresql://focusdock:focusdock@smart-desk-dock-db-local:5432/focusdock
+      SPOTIFY_REDIRECT_ORIGIN: http://127.0.0.1:3011
     ports:
       - "3011:3000"
     networks:
-      - npm_default
-      - smart-desk-dock_default
+      - smart-desk-dock-ui_default
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -28,7 +30,5 @@ services:
       start_period: 30s
 
 networks:
-  npm_default:
-    external: true
-  smart-desk-dock_default:
+  smart-desk-dock-ui_default:
     external: true
