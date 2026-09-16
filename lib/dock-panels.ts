@@ -9,6 +9,7 @@ export const DOCK_PANEL_IDS = [
   "agenda",
   "home-assistant",
   "finance",
+  "jellyfin",
   "spotify",
   "windy-map",
 ] as const
@@ -30,6 +31,7 @@ export const DOCK_PANEL_DEFINITIONS: DockPanelDefinition[] = [
   { id: "agenda", label: "Agenda", description: "Calendário mensal", dataSources: ["calendar"] },
   { id: "home-assistant", label: "Casa", description: "Dispositivos favoritos", dataSources: ["home-assistant"] },
   { id: "finance", label: "Finanças", description: "Carteira e alocação", dataSources: ["finance"] },
+  { id: "jellyfin", label: "Filmes", description: "Catálogo e player Jellyfin", dataSources: ["jellyfin"] },
   { id: "spotify", label: "Spotify", description: "Reprodução expandida", dataSources: ["spotify-now-playing", "spotify-devices"] },
   { id: "windy-map", label: "Mapa", description: "Mapa meteorológico", dataSources: [] },
 ]

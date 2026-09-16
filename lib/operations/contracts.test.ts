@@ -3,6 +3,9 @@ import {
   financeLoginInputSchema,
   homeAssistantEntityCatalogApiResponseSchema,
   homeAssistantServiceInputSchema,
+  jellyfinLoginInputSchema,
+  jellyfinMovieSchema,
+  jellyfinMoviesQuerySchema,
   spotifyControlInputSchema,
   userProfilePatchSchema,
 } from "@/lib/operations/contracts"
@@ -20,6 +23,37 @@ describe("operation input contracts", () => {
     expect(spotifyControlInputSchema.safeParse({ action: "volume", volumePercent: 40 }).success).toBe(true)
     expect(spotifyControlInputSchema.safeParse({ action: "volume" }).success).toBe(false)
     expect(spotifyControlInputSchema.safeParse({ action: "play-context", contextUri: "https://example.com" }).success).toBe(false)
+  })
+
+  it("validates Jellyfin login and movie queries", () => {
+    expect(jellyfinLoginInputSchema.safeParse({
+      url: "https://jellyfin.example.com",
+      username: "dock",
+      password: "secret",
+    }).success).toBe(true)
+    expect(jellyfinLoginInputSchema.safeParse({ url: "", username: "dock", password: "" }).success).toBe(false)
+    expect(jellyfinMoviesQuerySchema.parse({ mode: "resume", startIndex: "5", limit: "5" })).toMatchObject({
+      mode: "resume",
+      startIndex: 5,
+      limit: 5,
+    })
+  })
+
+  it("accepts Jellyfin 12 hexadecimal item ids", () => {
+    expect(jellyfinMovieSchema.safeParse({
+      id: "8ac8a8c8a8c8a8c8a8c8a8c8a8c8a8c8",
+      name: "Filme",
+      overview: "Sinopse",
+      year: null,
+      runtimeMinutes: null,
+      rating: null,
+      genres: [],
+      progressPercent: 0,
+      playbackPositionTicks: 0,
+      played: false,
+      imageUrl: null,
+      backdropUrl: null,
+    }).success).toBe(true)
   })
 
   it("validates Home Assistant commands and finance credentials", () => {

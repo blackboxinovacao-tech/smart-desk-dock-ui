@@ -1,0 +1,120 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { authenticateJellyfin, fetchJellyfinMovies, fetchJellyfinVideo, type JellyfinConnection } from "@/lib/jellyfin"
+
+const SERVER_URL = "https://jellyfin.blackboxinovacao.com.br"
+const USER_ID = "11111111-1111-4111-8111-111111111111"
+const MOVIE_ID = "22222222-2222-4222-8222-222222222222"
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
+
+describe("Jellyfin gateway", () => {
+  it("authenticates once without retaining the password in the result", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        AccessToken: "user-token",
+        ServerId: "server-id",
+        User: { Id: USER_ID, Name: "Dock" },
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ServerName: "Media", Version: "12.0.0" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+
+    const result = await authenticateJellyfin("focus-user", SERVER_URL, "Dock", "temporary-password")
+
+    expect(result).toMatchObject({
+      url: SERVER_URL,
+      accessToken: "user-token",
+      jellyfinUserId: USER_ID,
+      displayName: "Dock",
+      serverVersion: "12.0.0",
+    })
+    expect(result).not.toHaveProperty("password")
+    const loginInit = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect(loginInit.body).toContain("temporary-password")
+  })
+
+  it("accepts Jellyfin responses that expose the user id through SessionInfo", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        AccessToken: "user-token",
+        SessionInfo: { UserId: "jellyfin-user-id" },
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ServerName: "Media", Version: "12.0.0" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+
+    const result = await authenticateJellyfin("focus-user", SERVER_URL, "Dock", "temporary-password")
+
+    expect(result.jellyfinUserId).toBe("jellyfin-user-id")
+    expect(result.displayName).toBe("Dock")
+  })
+
+  it("normalizes a movie-only catalog and keeps the token out of generated client URLs", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      Items: [{
+        Id: MOVIE_ID,
+        Name: "Example Movie",
+        ProductionYear: 2026,
+        RunTimeTicks: 72_000_000_000,
+        ImageTags: { Primary: "tag" },
+        UserData: { PlaybackPositionTicks: 18_000_000_000, PlayedPercentage: 25, Played: false },
+      }],
+      TotalRecordCount: 1,
+      StartIndex: 0,
+    }), { status: 200, headers: { "Content-Type": "application/json" } }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+
+    const result = await fetchJellyfinMovies(connection, { mode: "recent", search: "", startIndex: 0, limit: 5 })
+
+    expect(result.items[0]).toMatchObject({
+      id: MOVIE_ID,
+      name: "Example Movie",
+      progressPercent: 25,
+      imageUrl: `/api/jellyfin/image/${MOVIE_ID}?type=Primary`,
+    })
+    const upstreamUrl = String(fetchMock.mock.calls[0]?.[0])
+    expect(upstreamUrl).toContain("includeItemTypes=Movie")
+    expect(upstreamUrl).not.toContain("private-token")
+  })
+
+  it("proxies byte ranges without adding the token to the stream URL", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), {
+      status: 206,
+      headers: { "Content-Type": "video/mp4", "Content-Range": "bytes 0-2/3" },
+    }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+    const request = new Request(`https://dock.example.com/api/jellyfin/stream/${MOVIE_ID}`, {
+      headers: { Range: "bytes=0-2" },
+    })
+
+    await fetchJellyfinVideo(connection, MOVIE_ID, request)
+
+    const [upstreamUrl, init] = fetchMock.mock.calls[0] as [URL, RequestInit]
+    expect(String(upstreamUrl)).not.toContain("private-token")
+    expect(new Headers(init.headers).get("range")).toBe("bytes=0-2")
+    expect(new Headers(init.headers).get("authorization")).toContain("private-token")
+  })
+})

@@ -1,0 +1,322 @@
+import { createHash } from "node:crypto"
+import { z } from "zod"
+import { getIntegrationSecret } from "@/lib/integration-secrets"
+import { jellyfinMoviesApiResponseSchema, type JellyfinMovie } from "@/lib/operations/contracts"
+import { OperationFailure, upstreamError } from "@/lib/operations/errors"
+import { parseAllowedJellyfinHosts, validateJellyfinUrl } from "@/lib/operations/jellyfin-policy"
+
+const PROVIDER = "jellyfin"
+const CLIENT_NAME = "Focus Dock"
+const CLIENT_VERSION = "0.1.0"
+
+const authenticationResultSchema = z.object({
+  AccessToken: z.string().min(1).nullable().optional(),
+  ServerId: z.string().nullable().optional(),
+  SessionInfo: z.object({
+    UserId: z.string().min(1).nullable().optional(),
+  }).passthrough().optional(),
+  User: z.object({
+    Id: z.string().min(1).nullable().optional(),
+    Name: z.string().min(1).nullable().optional(),
+  }).passthrough().optional(),
+}).passthrough()
+
+const publicSystemInfoSchema = z.object({
+  ServerName: z.string().nullable().optional(),
+  Version: z.string().nullable().optional(),
+}).passthrough()
+
+const upstreamMovieSchema = z.object({
+  Id: z.string().min(1),
+  Name: z.string().nullable().optional(),
+  Overview: z.string().nullable().optional(),
+  ProductionYear: z.number().int().nullable().optional(),
+  RunTimeTicks: z.number().int().nonnegative().nullable().optional(),
+  CommunityRating: z.number().finite().nullable().optional(),
+  Genres: z.array(z.string()).nullable().optional(),
+  ImageTags: z.record(z.string(), z.string().nullable()).nullable().optional(),
+  BackdropImageTags: z.array(z.string()).nullable().optional(),
+  UserData: z.object({
+    PlayedPercentage: z.number().finite().nullable().optional(),
+    PlaybackPositionTicks: z.number().int().nonnegative().optional(),
+    Played: z.boolean().optional(),
+  }).passthrough().nullable().optional(),
+}).passthrough()
+
+const upstreamMovieListSchema = z.object({
+  Items: z.array(upstreamMovieSchema).default([]),
+  TotalRecordCount: z.number().int().nonnegative().default(0),
+  StartIndex: z.number().int().nonnegative().default(0),
+}).passthrough()
+
+export type JellyfinConnection = {
+  url: string
+  accessToken: string
+  jellyfinUserId: string
+  deviceId: string
+}
+
+export function createJellyfinDeviceId(focusDockUserId: string) {
+  return `focus-dock-${createHash("sha256").update(focusDockUserId).digest("hex").slice(0, 24)}`
+}
+
+function authorizationHeader(deviceId: string, token?: string) {
+  const fields = [
+    `Client="${CLIENT_NAME}"`,
+    `Device="Focus Dock Web"`,
+    `DeviceId="${deviceId}"`,
+    `Version="${CLIENT_VERSION}"`,
+  ]
+  if (token) fields.push(`Token="${token}"`)
+  return `MediaBrowser ${fields.join(", ")}`
+}
+
+function jellyfinFailure(status: number, operation: string) {
+  if ((status === 401 || status === 403) && operation === "Autenticação no Jellyfin") {
+    return new OperationFailure({
+      code: "JELLYFIN_INVALID_CREDENTIALS",
+      category: "authorization",
+      message: "Usuário ou senha inválidos no Jellyfin",
+      hint: "Use uma conta do Jellyfin com acesso à biblioteca de filmes.",
+      retryable: false,
+    })
+  }
+  if (status === 401 || status === 403) {
+    return new OperationFailure({
+      code: "JELLYFIN_AUTH_REQUIRED",
+      category: "authorization",
+      message: "Conecte novamente sua conta do Jellyfin",
+      retryable: false,
+    })
+  }
+  return new OperationFailure(upstreamError(
+    status === 429 ? "JELLYFIN_RATE_LIMITED" : "JELLYFIN_UPSTREAM_FAILED",
+    `${operation} falhou`,
+    { retryable: status === 429 || status >= 500 },
+  ))
+}
+
+function validatedBaseUrl(value: string) {
+  const result = validateJellyfinUrl(value, parseAllowedJellyfinHosts(process.env.JELLYFIN_ALLOWED_HOSTS))
+  if (!result.ok) throw new OperationFailure(result.error)
+  return result.value
+}
+
+function buildUrl(baseUrl: string, path: string) {
+  return new URL(path.replace(/^\//, ""), `${baseUrl}/`)
+}
+
+async function jellyfinFetch(
+  baseUrl: string,
+  path: string,
+  deviceId: string,
+  accessToken?: string,
+  init: RequestInit = {},
+) {
+  const headers = new Headers(init.headers)
+  if (!headers.has("Accept")) headers.set("Accept", "application/json")
+  headers.set("Authorization", authorizationHeader(deviceId, accessToken))
+  const response = await fetch(buildUrl(validatedBaseUrl(baseUrl), path), {
+    ...init,
+    headers,
+    cache: "no-store",
+    redirect: "error",
+    signal: init.signal ?? AbortSignal.timeout(15_000),
+  })
+  return response
+}
+
+export async function authenticateJellyfin(
+  focusDockUserId: string,
+  url: string,
+  username: string,
+  password: string,
+) {
+  const baseUrl = validatedBaseUrl(url)
+  const deviceId = createJellyfinDeviceId(focusDockUserId)
+  const response = await jellyfinFetch(baseUrl, "/Users/AuthenticateByName", deviceId, undefined, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ Username: username, Pw: password }),
+  })
+  if (!response.ok) throw jellyfinFailure(response.status, "Autenticação no Jellyfin")
+
+  const parsed = authenticationResultSchema.safeParse(await response.json())
+  const accessToken = parsed.success ? parsed.data.AccessToken : null
+  const jellyfinUserId = parsed.success
+    ? parsed.data.User?.Id ?? parsed.data.SessionInfo?.UserId ?? null
+    : null
+  if (!parsed.success || !accessToken || !jellyfinUserId) {
+    throw new OperationFailure(upstreamError("JELLYFIN_RESPONSE_INVALID", "O Jellyfin retornou uma autenticação inválida", { retryable: false }))
+  }
+
+  const infoResponse = await jellyfinFetch(baseUrl, "/System/Info/Public", deviceId)
+  const info = infoResponse.ok ? publicSystemInfoSchema.safeParse(await infoResponse.json()) : null
+
+  return {
+    url: baseUrl,
+    accessToken,
+    jellyfinUserId,
+    displayName: parsed.data.User?.Name?.trim() || username.trim(),
+    serverId: parsed.data.ServerId ?? null,
+    serverName: info?.success ? info.data.ServerName ?? null : null,
+    serverVersion: info?.success ? info.data.Version ?? null : null,
+    deviceId,
+  }
+}
+
+export async function getJellyfinConnection(focusDockUserId: string): Promise<JellyfinConnection | null> {
+  const [url, accessToken, jellyfinUserId] = await Promise.all([
+    getIntegrationSecret(focusDockUserId, PROVIDER, "url"),
+    getIntegrationSecret(focusDockUserId, PROVIDER, "access_token"),
+    getIntegrationSecret(focusDockUserId, PROVIDER, "user_id"),
+  ])
+  if (!url || !accessToken || !jellyfinUserId) return null
+  return { url: validatedBaseUrl(url), accessToken, jellyfinUserId, deviceId: createJellyfinDeviceId(focusDockUserId) }
+}
+
+export async function fetchJellyfinMovies(
+  connection: JellyfinConnection,
+  options: { mode: "recent" | "resume" | "az"; search: string; startIndex: number; limit: number },
+) {
+  const query = new URLSearchParams({
+    userId: connection.jellyfinUserId,
+    recursive: "true",
+    includeItemTypes: "Movie",
+    fields: "Overview,Genres",
+    enableUserData: "true",
+    enableImages: "true",
+    imageTypeLimit: "1",
+    startIndex: String(options.startIndex),
+    limit: String(options.limit),
+    sortBy: options.mode === "az" ? "SortName" : options.mode === "resume" ? "DatePlayed" : "DateCreated",
+    sortOrder: options.mode === "az" ? "Ascending" : "Descending",
+  })
+  if (options.mode === "resume") query.set("filters", "IsResumable")
+  if (options.search) query.set("searchTerm", options.search)
+
+  const response = await jellyfinFetch(connection.url, `/Items?${query}`, connection.deviceId, connection.accessToken)
+  if (!response.ok) throw jellyfinFailure(response.status, "Consulta de filmes do Jellyfin")
+  const parsed = upstreamMovieListSchema.safeParse(await response.json())
+  if (!parsed.success) {
+    throw new OperationFailure(upstreamError("JELLYFIN_RESPONSE_INVALID", "O Jellyfin retornou um catálogo inválido", { retryable: false }))
+  }
+
+  const items: JellyfinMovie[] = parsed.data.Items.map((movie) => {
+    const positionTicks = movie.UserData?.PlaybackPositionTicks ?? 0
+    const calculatedProgress = movie.RunTimeTicks && movie.RunTimeTicks > 0
+      ? (positionTicks / movie.RunTimeTicks) * 100
+      : 0
+    const progressPercent = Math.max(0, Math.min(100, movie.UserData?.PlayedPercentage ?? calculatedProgress))
+    return {
+      id: movie.Id,
+      name: movie.Name?.trim() || "Filme sem título",
+      overview: movie.Overview?.trim() || "Sinopse não disponível.",
+      year: movie.ProductionYear ?? null,
+      runtimeMinutes: movie.RunTimeTicks ? Math.round(movie.RunTimeTicks / 600_000_000) : null,
+      rating: movie.CommunityRating ?? null,
+      genres: movie.Genres ?? [],
+      progressPercent,
+      playbackPositionTicks: positionTicks,
+      played: movie.UserData?.Played ?? false,
+      imageUrl: movie.ImageTags?.Primary ? `/api/jellyfin/image/${movie.Id}?type=Primary` : null,
+      backdropUrl: movie.BackdropImageTags?.[0] ? `/api/jellyfin/image/${movie.Id}?type=Backdrop` : null,
+    }
+  })
+
+  return jellyfinMoviesApiResponseSchema.parse({
+    connected: true,
+    mode: options.mode,
+    startIndex: parsed.data.StartIndex,
+    totalCount: parsed.data.TotalRecordCount,
+    items,
+  })
+}
+
+export async function fetchJellyfinImage(connection: JellyfinConnection, itemId: string, type: "Primary" | "Backdrop") {
+  const query = new URLSearchParams({
+    maxWidth: type === "Primary" ? "400" : "1280",
+    quality: "85",
+  })
+  const response = await jellyfinFetch(
+    connection.url,
+    `/Items/${encodeURIComponent(itemId)}/Images/${type}?${query}`,
+    connection.deviceId,
+    connection.accessToken,
+    { headers: { Accept: "image/avif,image/webp,image/*" } },
+  )
+  if (!response.ok) throw jellyfinFailure(response.status, "Imagem do Jellyfin")
+  return response
+}
+
+export async function fetchJellyfinVideo(connection: JellyfinConnection, itemId: string, request: Request) {
+  const query = new URLSearchParams({
+    static: "false",
+    container: "mp4",
+    videoCodec: "h264",
+    audioCodec: "aac",
+    maxWidth: "1280",
+    maxHeight: "720",
+    videoBitRate: "4000000",
+    audioBitRate: "192000",
+    maxAudioChannels: "2",
+    enableAutoStreamCopy: "true",
+    allowVideoStreamCopy: "true",
+    allowAudioStreamCopy: "true",
+    requireAvc: "true",
+  })
+  const headers = new Headers({ Accept: "video/mp4,video/*" })
+  const range = request.headers.get("range")
+  if (range) headers.set("Range", range)
+
+  const response = await jellyfinFetch(
+    connection.url,
+    `/Videos/${encodeURIComponent(itemId)}/stream.mp4?${query}`,
+    connection.deviceId,
+    connection.accessToken,
+    { method: request.method, headers, signal: request.signal },
+  )
+  if (!response.ok && response.status !== 206) throw jellyfinFailure(response.status, "Reprodução do Jellyfin")
+  return response
+}
+
+export async function reportJellyfinPlayback(
+  connection: JellyfinConnection,
+  event: "start" | "progress" | "stop",
+  itemId: string,
+  positionTicks: number,
+  paused: boolean,
+  muted: boolean,
+) {
+  const path = event === "start"
+    ? "/Sessions/Playing"
+    : event === "progress"
+      ? "/Sessions/Playing/Progress"
+      : "/Sessions/Playing/Stopped"
+  const body = event === "stop"
+    ? { ItemId: itemId, PositionTicks: positionTicks, Failed: false }
+    : { ItemId: itemId, PositionTicks: positionTicks, CanSeek: true, IsPaused: paused, IsMuted: muted, PlayMethod: "Transcode" }
+  const response = await jellyfinFetch(connection.url, path, connection.deviceId, connection.accessToken, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw jellyfinFailure(response.status, "Atualização do progresso no Jellyfin")
+}
+
+export async function logoutJellyfin(connection: JellyfinConnection) {
+  const response = await jellyfinFetch(connection.url, "/Sessions/Logout", connection.deviceId, connection.accessToken, {
+    method: "POST",
+  })
+  if (!response.ok) throw jellyfinFailure(response.status, "Desconexão do Jellyfin")
+}
+
+export function requireJellyfinConnection(connection: JellyfinConnection | null): JellyfinConnection {
+  if (!connection) throw new OperationFailure({
+    code: "JELLYFIN_AUTH_REQUIRED",
+    category: "authorization",
+    message: "Conecte sua conta do Jellyfin nas configurações",
+    retryable: false,
+  })
+  return connection
+}

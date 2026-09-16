@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { Bell, BriefcaseBusiness, Check, ChevronDown, ChevronUp, Clock3, Eye, EyeOff, KeyRound, LayoutDashboard, LogOut, Palette, RefreshCw, Search, Settings, Volume2, Vibrate, X } from "lucide-react"
+import { Bell, BriefcaseBusiness, Check, ChevronDown, ChevronUp, Clapperboard, Clock3, Eye, EyeOff, KeyRound, LayoutDashboard, LogOut, Palette, RefreshCw, Search, Settings, Volume2, Vibrate, X } from "lucide-react"
 import { authClient } from "@/lib/auth-client"
 import { writeSelectedCalendarIds } from "@/lib/calendar-settings"
 import { isWithinNightMode, readNightModeSettings, writeNightModeSettings, type NightModeSettings } from "@/lib/dock-settings"
@@ -17,12 +17,16 @@ import {
   financeLoginInputSchema,
   homeAssistantEntityCatalogApiResponseSchema,
   homeAssistantIntegrationStatusSchema,
+  jellyfinIntegrationStatusSchema,
+  jellyfinLoginInputSchema,
   type UserProfile,
   type UserProfilePatch,
   type HomeAssistantEntityCatalogEntry,
   type FinanceAuthUser,
+  type JellyfinIntegrationStatus,
 } from "@/lib/operations/contracts"
 import { FINANCE_AUTH_CHANGED_EVENT } from "@/lib/finance-auth"
+import { JELLYFIN_AUTH_CHANGED_EVENT } from "@/lib/jellyfin-auth"
 import {
   getNotificationPermission,
   getProductivityAudioStatus,
@@ -78,6 +82,7 @@ const SETTINGS_SECTION_CLASS = "rounded-xl border border-border/35 bg-secondary/
 const SETTINGS_SECTION_TITLE_CLASS = "mb-2 flex items-center gap-1.5 text-[clamp(0.75rem,1.75vw,0.9rem)] font-medium leading-tight text-foreground"
 const SETTINGS_ACTION_CLASS = "inline-flex min-h-9 items-center justify-center rounded-lg border border-border/50 bg-secondary/60 px-3 py-1.5 text-[clamp(0.64rem,1.4vw,0.74rem)] font-medium text-foreground transition-[background-color,color,transform] duration-150 active:scale-[0.96] hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
 const SETTINGS_ICON_BUTTON_CLASS = "flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 active:scale-[0.96] hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+const JELLYFIN_DEFAULT_URL = "https://jellyfin.blackboxinovacao.com.br"
 
 export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean }) {
   const { data: session } = authClient.useSession()
@@ -111,6 +116,12 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
   const [financePassword, setFinancePassword] = useState("")
   const [financeAuthLoading, setFinanceAuthLoading] = useState(false)
   const [financeAuthError, setFinanceAuthError] = useState<string | null>(null)
+  const [jellyfinStatus, setJellyfinStatus] = useState<JellyfinIntegrationStatus | null>(null)
+  const [jellyfinUrl, setJellyfinUrl] = useState(JELLYFIN_DEFAULT_URL)
+  const [jellyfinUsername, setJellyfinUsername] = useState("")
+  const [jellyfinPassword, setJellyfinPassword] = useState("")
+  const [jellyfinAuthLoading, setJellyfinAuthLoading] = useState(false)
+  const [jellyfinAuthError, setJellyfinAuthError] = useState<string | null>(null)
   const [homeAssistantStatus, setHomeAssistantStatus] = useState<HomeAssistantStatus | null>(null)
   const [homeAssistantUrl, setHomeAssistantUrl] = useState("")
   const [homeAssistantToken, setHomeAssistantToken] = useState("")
@@ -190,11 +201,12 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
   }, [])
 
   const fetchIntegrationStatuses = useCallback(async () => {
-    const [openAiResponse, spotifyResponse, homeAssistantResponse, financeResponse] = await Promise.all([
+    const [openAiResponse, spotifyResponse, homeAssistantResponse, financeResponse, jellyfinResponse] = await Promise.all([
       fetch("/api/integrations/openai").catch(() => null),
       fetch("/api/spotify/auth/status").catch(() => null),
       fetch("/api/integrations/home-assistant").catch(() => null),
       fetch("/api/finance/auth/me").catch(() => null),
+      fetch("/api/integrations/jellyfin").catch(() => null),
     ])
 
     if (openAiResponse?.ok) {
@@ -209,6 +221,13 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
       setFinanceUser(parsed.success ? parsed.data.user : null)
     } else if (financeResponse?.status === 401) {
       setFinanceUser(null)
+    }
+    if (jellyfinResponse?.ok) {
+      const parsed = jellyfinIntegrationStatusSchema.safeParse(await jellyfinResponse.json())
+      if (parsed.success) {
+        setJellyfinStatus(parsed.data)
+        if (parsed.data.url) setJellyfinUrl(parsed.data.url)
+      }
     }
     if (homeAssistantResponse?.ok) {
       const parsed = homeAssistantIntegrationStatusSchema.safeParse(await homeAssistantResponse.json())
@@ -499,6 +518,68 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
     window.dispatchEvent(new Event(FINANCE_AUTH_CHANGED_EVENT))
   }
 
+  async function loginJellyfin() {
+    setJellyfinAuthError(null)
+    const credentials = jellyfinLoginInputSchema.safeParse({
+      url: jellyfinUrl,
+      username: jellyfinUsername,
+      password: jellyfinPassword,
+    })
+    if (!credentials.success) {
+      setJellyfinAuthError("Informe a URL e o usuário do Jellyfin")
+      return
+    }
+
+    setJellyfinAuthLoading(true)
+    try {
+      const response = await fetch("/api/integrations/jellyfin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(credentials.data),
+      })
+      const payload: unknown = await response.json().catch(() => null)
+      if (!response.ok) {
+        const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+          ? payload.error
+          : `Não foi possível conectar ao Jellyfin (${response.status})`
+        setJellyfinAuthError(message)
+        return
+      }
+
+      const parsed = jellyfinIntegrationStatusSchema.safeParse(payload)
+      if (!parsed.success) {
+        setJellyfinAuthError("O Jellyfin retornou uma resposta inválida")
+        return
+      }
+
+      setJellyfinStatus(parsed.data)
+      setJellyfinUsername("")
+      setJellyfinPassword("")
+      refreshDataSource("jellyfin")
+      window.dispatchEvent(new Event(JELLYFIN_AUTH_CHANGED_EVENT))
+    } catch {
+      setJellyfinAuthError("Não foi possível alcançar o servidor Jellyfin")
+    } finally {
+      setJellyfinAuthLoading(false)
+    }
+  }
+
+  async function disconnectJellyfin() {
+    setJellyfinAuthError(null)
+    const response = await fetch("/api/integrations/jellyfin", { method: "DELETE" }).catch(() => null)
+    if (!response?.ok) {
+      setJellyfinAuthError("Não foi possível desconectar o Jellyfin")
+      return
+    }
+    const parsed = jellyfinIntegrationStatusSchema.safeParse(await response.json())
+    setJellyfinStatus(parsed.success ? parsed.data : null)
+    setJellyfinUrl(JELLYFIN_DEFAULT_URL)
+    setJellyfinUsername("")
+    setJellyfinPassword("")
+    refreshDataSource("jellyfin")
+    window.dispatchEvent(new Event(JELLYFIN_AUTH_CHANGED_EVENT))
+  }
+
   async function saveHomeAssistantSettings() {
     setHomeAssistantError(null)
     const body: Record<string, unknown> = {
@@ -556,7 +637,7 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
 
       {isOpen && (
         <div
-          className="absolute inset-0 z-30 flex items-stretch justify-end bg-background/75 p-[calc(var(--dock-pad-y)+0.25rem)]"
+          className="fixed inset-0 z-50 flex items-stretch justify-end bg-background/75 p-[calc(var(--dock-pad-y)+0.25rem)]"
           onKeyDown={(e) => { if (e.key === "Escape") setIsOpen(false) }}
           onClick={(e) => { if (e.target === e.currentTarget) setIsOpen(false) }}
         >
@@ -902,6 +983,81 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
                     <a href="/api/spotify/auth/start" className={`${SETTINGS_ACTION_CLASS} shrink-0`}>Conectar</a>
                   )}
                 </div>
+              </section>
+
+              <section className={SETTINGS_SECTION_CLASS}>
+                <div className={SETTINGS_SECTION_TITLE_CLASS}>
+                  <Clapperboard className="size-3.5 text-muted-foreground" />
+                  Jellyfin
+                  <span className="text-muted-foreground" style={{ fontSize: "clamp(0.56rem,1.35vw,0.66rem)" }}>
+                    {jellyfinStatus?.connected ? "conectado" : "pendente"}
+                  </span>
+                </div>
+
+                {jellyfinStatus?.connected ? (
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 text-muted-foreground" style={{ fontSize: "clamp(0.58rem,1.45vw,0.7rem)" }}>
+                        <div className="truncate">Conectado: {jellyfinStatus.displayName ?? "Jellyfin"}</div>
+                        <div className="truncate font-mono text-muted-foreground/60" style={{ fontSize: "clamp(0.48rem,1.15vw,0.58rem)" }}>
+                          {jellyfinStatus.serverName ?? "Servidor"}{jellyfinStatus.serverVersion ? ` · v${jellyfinStatus.serverVersion}` : ""}
+                        </div>
+                      </div>
+                      <button type="button" onClick={() => void disconnectJellyfin()} className={`${SETTINGS_ACTION_CLASS} shrink-0 border-border/40 bg-transparent text-muted-foreground hover:bg-secondary/40`}>
+                        Desconectar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={(event) => { event.preventDefault(); void loginJellyfin() }} className="grid grid-cols-1 gap-1.5">
+                    <label htmlFor="jellyfin-settings-url">
+                      <span className={SETTINGS_FIELD_LABEL_CLASS} style={{ fontSize: "clamp(0.5rem,1.15vw,0.58rem)" }}>Servidor</span>
+                      <input
+                        id="jellyfin-settings-url"
+                        type="url"
+                        value={jellyfinUrl}
+                        onChange={(event) => setJellyfinUrl(event.target.value)}
+                        className={SETTINGS_INPUT_CLASS}
+                        autoComplete="url"
+                        required
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        id="jellyfin-settings-username"
+                        value={jellyfinUsername}
+                        onChange={(event) => setJellyfinUsername(event.target.value)}
+                        className={SETTINGS_INPUT_CLASS}
+                        placeholder="Usuário"
+                        autoComplete="username"
+                        aria-label="Usuário do Jellyfin"
+                        required
+                      />
+                      <input
+                        id="jellyfin-settings-password"
+                        type="password"
+                        value={jellyfinPassword}
+                        onChange={(event) => setJellyfinPassword(event.target.value)}
+                        className={SETTINGS_INPUT_CLASS}
+                        placeholder="Senha"
+                        autoComplete="current-password"
+                        aria-label="Senha do Jellyfin"
+                      />
+                    </div>
+                    <button type="submit" disabled={jellyfinAuthLoading} className={`${SETTINGS_ACTION_CLASS} justify-self-start`}>
+                      {jellyfinAuthLoading ? "Conectando..." : "Conectar"}
+                    </button>
+                  </form>
+                )}
+
+                <p className="mt-1 text-muted-foreground/60" style={{ fontSize: "clamp(0.5rem,1.2vw,0.6rem)" }}>
+                  A senha é descartada após o login. O token fica criptografado no servidor e o painel lista somente filmes.
+                </p>
+                {jellyfinAuthError && (
+                  <p role="alert" className="mt-1 text-destructive/90" style={{ fontSize: "clamp(0.58rem,1.35vw,0.68rem)" }}>
+                    {jellyfinAuthError}
+                  </p>
+                )}
               </section>
 
               <section className={SETTINGS_SECTION_CLASS}>

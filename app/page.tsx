@@ -12,6 +12,7 @@ import { SpotifyExpandedPanel } from "@/components/spotify-expanded-panel"
 import { FinancePanel } from "@/components/finance-panel"
 import { VoiceAgentPanel } from "@/components/voice-agent-panel"
 import { WindyMap } from "@/components/windy-map"
+import { JellyfinPanel } from "@/components/jellyfin-panel"
 import { AuthGate } from "@/components/auth-gate"
 import { PanelErrorBoundary } from "@/components/panel-error-boundary"
 import { useDockPanels } from "@/components/dock-panel-provider"
@@ -27,6 +28,7 @@ const PANEL_COMPONENTS: Record<DockPanelId, () => React.ReactNode> = {
   agenda: CalendarPage,
   "home-assistant": HomeAssistantPanel,
   finance: FinancePanel,
+  jellyfin: JellyfinPanel,
   spotify: SpotifyExpandedPanel,
   "windy-map": WindyMap,
 }
@@ -163,9 +165,9 @@ export default function Page() {
   return (
     <AuthGate>
       <div
-        className={`h-dvh w-dvw overflow-hidden relative flex flex-col dock-py ${nightDockActive ? "night-dock-surface bg-background" : "bg-background"}`}
+        className={`h-dvh w-dvw overflow-hidden relative flex flex-col pt-[var(--dock-safe-top)] pb-[calc(var(--dock-pad-y)+var(--dock-safe-bottom))] ${nightDockActive ? "night-dock-surface bg-background" : "bg-background"}`}
       >
-        <header className="flex h-[var(--dock-chrome-size)] shrink-0 items-center justify-end dock-px">
+        <header className="absolute inset-x-0 top-0 z-50 flex items-start justify-end dock-px">
           <SettingsPanel showTrigger />
         </header>
 

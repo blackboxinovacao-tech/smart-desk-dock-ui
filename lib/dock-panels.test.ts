@@ -11,7 +11,7 @@ describe("dock panel configuration", () => {
     })
 
     expect(config.panelOrder.slice(0, 2)).toEqual(["finance", "today"])
-    expect(config.panelOrder).toHaveLength(9)
+    expect(config.panelOrder).toHaveLength(10)
     expect(getVisibleDockPanelIds(config)).not.toContain("weather")
     expect(config.initialPanelId).toBe("finance")
     expect(config.autoRotate).toBe(true)

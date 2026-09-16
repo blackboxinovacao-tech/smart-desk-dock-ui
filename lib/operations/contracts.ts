@@ -106,6 +106,62 @@ export const financeLoginInputSchema = z.object({
   password: z.string().min(1).max(1024),
 }).strict()
 
+export const jellyfinLoginInputSchema = z.object({
+  url: z.string().trim().min(1).max(2048),
+  username: z.string().trim().min(1).max(256),
+  password: z.string().max(1024),
+}).strict()
+
+export const jellyfinIntegrationStatusSchema = z.object({
+  connected: z.boolean(),
+  url: z.string().nullable(),
+  displayName: z.string().nullable(),
+  serverName: z.string().nullable(),
+  serverVersion: z.string().nullable(),
+}).strict()
+
+export type JellyfinIntegrationStatus = z.infer<typeof jellyfinIntegrationStatusSchema>
+
+export const jellyfinMoviesQuerySchema = z.object({
+  mode: z.enum(["recent", "resume", "az"]).default("recent"),
+  search: z.string().trim().max(120).default(""),
+  startIndex: z.coerce.number().int().min(0).max(100_000).default(0),
+  limit: z.coerce.number().int().min(1).max(20).default(5),
+}).strict()
+
+export const jellyfinMovieSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  overview: z.string(),
+  year: z.number().int().nullable(),
+  runtimeMinutes: z.number().int().nonnegative().nullable(),
+  rating: z.number().finite().nullable(),
+  genres: z.array(z.string()),
+  progressPercent: z.number().finite().min(0).max(100),
+  playbackPositionTicks: z.number().int().nonnegative(),
+  played: z.boolean(),
+  imageUrl: z.string().nullable(),
+  backdropUrl: z.string().nullable(),
+}).strict()
+
+export const jellyfinMoviesApiResponseSchema = z.object({
+  connected: z.boolean(),
+  mode: z.enum(["recent", "resume", "az"]),
+  startIndex: z.number().int().nonnegative(),
+  totalCount: z.number().int().nonnegative(),
+  items: z.array(jellyfinMovieSchema),
+}).strict()
+
+export const jellyfinPlaybackEventSchema = z.object({
+  event: z.enum(["start", "progress", "stop"]),
+  itemId: z.string().min(1),
+  positionTicks: z.number().int().nonnegative(),
+  paused: z.boolean().default(false),
+  muted: z.boolean().default(false),
+}).strict()
+
+export type JellyfinMovie = z.infer<typeof jellyfinMovieSchema>
+
 export const financeAuthUserSchema = z.object({
   id: z.string(),
   email: z.string().email(),

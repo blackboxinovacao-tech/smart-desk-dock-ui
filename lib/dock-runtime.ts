@@ -9,6 +9,7 @@ export const DOCK_DATA_SOURCE_IDS = [
   "tasks",
   "home-assistant",
   "finance",
+  "jellyfin",
   "spotify-now-playing",
   "spotify-devices",
   "night-weather",
@@ -109,6 +110,14 @@ export const DOCK_DATA_SOURCE_DEFINITIONS: Record<DockDataSourceId, DockDataSour
   finance: {
     label: "Finanças",
     panelIds: ["finance"],
+    refreshIntervalMs: 5 * 60 * 1000,
+    lowPowerRefreshIntervalMs: null,
+    staleAfterMs: 15 * 60 * 1000,
+    activeOnly: true,
+  },
+  jellyfin: {
+    label: "Jellyfin",
+    panelIds: ["jellyfin"],
     refreshIntervalMs: 5 * 60 * 1000,
     lowPowerRefreshIntervalMs: null,
     staleAfterMs: 15 * 60 * 1000,
