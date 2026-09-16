@@ -102,7 +102,7 @@ function ControlButton({
   variant?: "primary" | "secondary" | "alert"
   icon?: React.ReactNode
 }) {
-  const base = "flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl px-2 font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.96] select-none"
+  const base = "flex min-h-9 w-full touch-manipulation items-center justify-center gap-1.5 rounded-xl px-2 font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.96] select-none"
   const py = "py-[clamp(0.45rem,1.3vh,0.7rem)]"
   const size = "text-[clamp(0.65rem,1.9vw,0.85rem)]"
 
@@ -166,8 +166,9 @@ export function ProductivityHub() {
         {(Object.keys(TAB_LABELS) as Tab[]).map((tab) => (
           <button
             key={tab}
+            type="button"
             onClick={() => setActiveTab(tab)}
-            className={`flex-1 py-[clamp(0.3rem,0.9vh,0.5rem)] rounded-lg text-center font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] ${
+            className={`flex-1 touch-manipulation py-[clamp(0.3rem,0.9vh,0.5rem)] rounded-lg text-center font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] ${
               activeTab === tab
                 ? "bg-secondary text-foreground border border-border/60"
                 : "text-muted-foreground hover:text-foreground/80"
@@ -744,8 +745,9 @@ function TimerView({ command }: { command: ProductivityControlDetail | null }) {
           {TIMER_PRESETS.map((m) => (
             <button
               key={m}
+              type="button"
               onClick={() => applyPreset(m)}
-               className={`py-[clamp(0.3rem,0.8vh,0.45rem)] rounded-xl font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] ${
+               className={`touch-manipulation py-[clamp(0.3rem,0.8vh,0.45rem)] rounded-xl font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] ${
                 initialRef.current === m * 60
                   ? "bg-secondary text-foreground border border-border/60"
                   : "bg-secondary/40 text-muted-foreground hover:text-foreground/80 hover:bg-secondary/70"

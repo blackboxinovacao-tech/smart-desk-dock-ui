@@ -180,7 +180,7 @@ export default function Page() {
             ref={scrollRef}
             data-dock-carousel
             tabIndex={0}
-            className="flex-1 flex overflow-x-auto snap-x snap-mandatory scrollbar-hide outline-none"
+            className="flex-1 flex overflow-x-auto snap-x snap-mandatory touch-pan-x scrollbar-hide outline-none"
             style={{ scrollbarWidth: "none", msOverflowStyle: "none", WebkitOverflowScrolling: "touch" }}
             onKeyDown={handleKeyDown}
             aria-label="Painéis do Focus Dock"
