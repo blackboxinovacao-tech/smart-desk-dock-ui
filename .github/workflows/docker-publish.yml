@@ -11,7 +11,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE_NAME: ghcr.io/ftenorioinkluziva/smart-desk-dock-ui
+  IMAGE_NAME: ghcr.io/blackboxinovacao-tech/smart-desk-dock-ui
 
 jobs:
   quality:

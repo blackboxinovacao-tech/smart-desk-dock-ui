@@ -11,7 +11,7 @@ push na main -> GitHub Actions -> GHCR -> Watchtower -> Ubuntu
 Imagem publicada:
 
 ```text
-ghcr.io/ftenorioinkluziva/smart-desk-dock-ui:main
+ghcr.io/blackboxinovacao-tech/smart-desk-dock-ui:main
 ```
 
 ## 1. Instalar Docker no Ubuntu

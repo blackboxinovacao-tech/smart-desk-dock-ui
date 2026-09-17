@@ -1,9 +1,6 @@
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: smart-desk-dock-ui:local
+    image: ghcr.io/blackboxinovacao-tech/smart-desk-dock-ui:main
     container_name: smart-desk-dock-ui
     restart: unless-stopped
     env_file:
