@@ -124,10 +124,21 @@ export type JellyfinIntegrationStatus = z.infer<typeof jellyfinIntegrationStatus
 
 export const jellyfinMoviesQuerySchema = z.object({
   mode: z.enum(["recent", "resume", "az"]).default("recent"),
+  genre: z.string().trim().max(128).optional(),
+  year: z.coerce.number().int().min(1800).max(2100).optional(),
   search: z.string().trim().max(120).default(""),
   startIndex: z.coerce.number().int().min(0).max(100_000).default(0),
   limit: z.coerce.number().int().min(1).max(20).default(5),
 }).strict()
+
+export type JellyfinMoviesQuery = z.infer<typeof jellyfinMoviesQuerySchema>
+
+export const jellyfinMovieFiltersApiResponseSchema = z.object({
+  genres: z.array(z.string()).default([]),
+  years: z.array(z.number().int()).default([]),
+}).strict()
+
+export type JellyfinMovieFiltersApiResponse = z.infer<typeof jellyfinMovieFiltersApiResponseSchema>
 
 export const jellyfinMovieSchema = z.object({
   id: z.string().min(1),
@@ -161,6 +172,64 @@ export const jellyfinPlaybackEventSchema = z.object({
 }).strict()
 
 export type JellyfinMovie = z.infer<typeof jellyfinMovieSchema>
+
+export const jellyfinTrackSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  artistName: z.string(),
+  artists: z.array(z.string()),
+  album: z.string().nullable(),
+  albumId: z.string().nullable(),
+  durationMs: z.number().int().nonnegative(),
+  trackNumber: z.number().int().nullable(),
+  discNumber: z.number().int().nullable(),
+  genres: z.array(z.string()),
+  imageUrl: z.string().nullable(),
+  isFavorite: z.boolean().default(false),
+}).strict()
+
+export type JellyfinTrack = z.infer<typeof jellyfinTrackSchema>
+
+export const jellyfinAlbumSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  artistName: z.string().nullable(),
+  year: z.number().int().nullable(),
+  songCount: z.number().int().nonnegative().nullable(),
+  imageUrl: z.string().nullable(),
+}).strict()
+
+export type JellyfinAlbum = z.infer<typeof jellyfinAlbumSchema>
+
+export const jellyfinMusicQuerySchema = z.object({
+  mode: z.enum(["recent", "tracks", "albums", "album-tracks"]).default("recent"),
+  albumId: z.string().trim().max(128).optional(),
+  genre: z.string().trim().max(128).optional(),
+  year: z.coerce.number().int().min(1800).max(2100).optional(),
+  search: z.string().trim().max(120).default(""),
+  startIndex: z.coerce.number().int().min(0).max(100_000).default(0),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+}).strict()
+
+export type JellyfinMusicQuery = z.infer<typeof jellyfinMusicQuerySchema>
+
+export const jellyfinMusicApiResponseSchema = z.object({
+  connected: z.boolean(),
+  mode: z.enum(["recent", "tracks", "albums", "album-tracks"]),
+  startIndex: z.number().int().nonnegative(),
+  totalCount: z.number().int().nonnegative(),
+  tracks: z.array(jellyfinTrackSchema).default([]),
+  albums: z.array(jellyfinAlbumSchema).default([]),
+}).strict()
+
+export type JellyfinMusicApiResponse = z.infer<typeof jellyfinMusicApiResponseSchema>
+
+export const jellyfinMusicFiltersApiResponseSchema = z.object({
+  genres: z.array(z.string()).default([]),
+  years: z.array(z.number().int()).default([]),
+}).strict()
+
+export type JellyfinMusicFiltersApiResponse = z.infer<typeof jellyfinMusicFiltersApiResponseSchema>
 
 export const financeAuthUserSchema = z.object({
   id: z.string(),

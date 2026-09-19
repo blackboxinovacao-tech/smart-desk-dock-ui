@@ -12,6 +12,8 @@ export async function GET(request: Request) {
   const url = new URL(request.url)
   const parsed = jellyfinMoviesQuerySchema.safeParse({
     mode: url.searchParams.get("mode") ?? undefined,
+    genre: url.searchParams.get("genre") ?? undefined,
+    year: url.searchParams.get("year") ?? undefined,
     search: url.searchParams.get("search") ?? undefined,
     startIndex: url.searchParams.get("startIndex") ?? undefined,
     limit: url.searchParams.get("limit") ?? undefined,

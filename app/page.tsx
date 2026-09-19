@@ -13,6 +13,7 @@ import { FinancePanel } from "@/components/finance-panel"
 import { VoiceAgentPanel } from "@/components/voice-agent-panel"
 import { WindyMap } from "@/components/windy-map"
 import { JellyfinPanel } from "@/components/jellyfin-panel"
+import { JellyfinMusicPanel } from "@/components/jellyfin-music-panel"
 import { AuthGate } from "@/components/auth-gate"
 import { PanelErrorBoundary } from "@/components/panel-error-boundary"
 import { useDockPanels } from "@/components/dock-panel-provider"
@@ -29,6 +30,7 @@ const PANEL_COMPONENTS: Record<DockPanelId, () => React.ReactNode> = {
   "home-assistant": HomeAssistantPanel,
   finance: FinancePanel,
   jellyfin: JellyfinPanel,
+  "jellyfin-music": JellyfinMusicPanel,
   spotify: SpotifyExpandedPanel,
   "windy-map": WindyMap,
 }
@@ -167,7 +169,7 @@ export default function Page() {
       <div
         className={`h-dvh w-dvw overflow-hidden relative flex flex-col pt-[var(--dock-safe-top)] pb-[calc(var(--dock-pad-y)+var(--dock-safe-bottom))] ${nightDockActive ? "night-dock-surface bg-background" : "bg-background"}`}
       >
-        <header className="absolute inset-x-0 top-0 z-50 flex items-start justify-end dock-px">
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-50 flex items-start justify-end dock-px">
           <SettingsPanel showTrigger />
         </header>
 

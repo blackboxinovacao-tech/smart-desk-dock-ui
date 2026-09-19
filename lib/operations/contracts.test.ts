@@ -6,6 +6,11 @@ import {
   jellyfinLoginInputSchema,
   jellyfinMovieSchema,
   jellyfinMoviesQuerySchema,
+  jellyfinMovieFiltersApiResponseSchema,
+  jellyfinTrackSchema,
+  jellyfinAlbumSchema,
+  jellyfinMusicQuerySchema,
+  jellyfinMusicFiltersApiResponseSchema,
   spotifyControlInputSchema,
   userProfilePatchSchema,
 } from "@/lib/operations/contracts"
@@ -32,11 +37,14 @@ describe("operation input contracts", () => {
       password: "secret",
     }).success).toBe(true)
     expect(jellyfinLoginInputSchema.safeParse({ url: "", username: "dock", password: "" }).success).toBe(false)
-    expect(jellyfinMoviesQuerySchema.parse({ mode: "resume", startIndex: "5", limit: "5" })).toMatchObject({
+    expect(jellyfinMoviesQuerySchema.parse({ mode: "resume", startIndex: "5", limit: "5", genre: "Action", year: "2023" })).toMatchObject({
       mode: "resume",
       startIndex: 5,
       limit: 5,
+      genre: "Action",
+      year: 2023,
     })
+    expect(jellyfinMovieFiltersApiResponseSchema.safeParse({ genres: ["Action"], years: [2023] }).success).toBe(true)
   })
 
   it("accepts Jellyfin 12 hexadecimal item ids", () => {
@@ -54,6 +62,50 @@ describe("operation input contracts", () => {
       imageUrl: null,
       backdropUrl: null,
     }).success).toBe(true)
+  })
+
+  it("validates Jellyfin music tracks, albums, and queries", () => {
+    expect(jellyfinTrackSchema.safeParse({
+      id: "track-1",
+      name: "Song Title",
+      artistName: "Artist",
+      artists: ["Artist"],
+      album: "Album Name",
+      albumId: "album-1",
+      durationMs: 240000,
+      trackNumber: 1,
+      discNumber: 1,
+      genres: ["Rock"],
+      imageUrl: "/api/jellyfin/image/album-1?type=Primary",
+      isFavorite: false,
+    }).success).toBe(true)
+
+    expect(jellyfinAlbumSchema.safeParse({
+      id: "album-1",
+      name: "Album Name",
+      artistName: "Artist",
+      year: 2026,
+      songCount: 12,
+      imageUrl: null,
+    }).success).toBe(true)
+
+    expect(jellyfinMusicQuerySchema.parse({ mode: "albums", startIndex: "10", limit: "20", genre: "Rock", year: "2024" })).toMatchObject({
+      mode: "albums",
+      startIndex: 10,
+      limit: 20,
+      genre: "Rock",
+      year: 2024,
+    })
+
+    expect(jellyfinMusicFiltersApiResponseSchema.safeParse({
+      genres: ["Rock", "Pop", "Jazz"],
+      years: [2024, 2023, 2020],
+    }).success).toBe(true)
+
+    expect(jellyfinMusicFiltersApiResponseSchema.safeParse({
+      genres: "Rock",
+      years: [2024],
+    }).success).toBe(false)
   })
 
   it("validates Home Assistant commands and finance credentials", () => {
