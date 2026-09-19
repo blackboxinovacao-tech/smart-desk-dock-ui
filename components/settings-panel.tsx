@@ -628,7 +628,7 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className={`${SETTINGS_ICON_BUTTON_CLASS} text-muted-foreground/70`}
+          className={`${SETTINGS_ICON_BUTTON_CLASS} text-muted-foreground/70 pointer-events-auto`}
           aria-label="Configurações"
         >
           <Settings className="size-4" />

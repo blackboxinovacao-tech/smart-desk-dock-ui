@@ -369,12 +369,13 @@ export function JellyfinMusicPanel() {
       {/* VIEW: CATALOG / LIBRARY */}
       {viewMode === "catalog" ? (
         <div className="flex h-full min-h-0 flex-col gap-2">
-          {/* Top Bar with Tabs and Back button */}
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/40 pb-2">
-            <div className="flex items-center gap-2">
+          {/* Row 1: Header Bar with back button, title, and search, cleared from settings gear with pr-14 */}
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/30 pb-1.5 pr-14">
+            <div className="flex min-w-0 items-center gap-2">
               <Button
+                type="button"
                 size="sm"
-                variant="ghost"
+                variant="outline"
                 onClick={() => {
                   if (selectedAlbum) {
                     setSelectedAlbum(null)
@@ -383,73 +384,103 @@ export function JellyfinMusicPanel() {
                     setViewMode("player")
                   }
                 }}
-                className="h-8 gap-1.5 px-2 text-[clamp(0.65rem,1.5vw,0.78rem)] font-medium"
+                className="h-7 gap-1 rounded-lg border-border/50 bg-secondary/40 px-2.5 text-[clamp(0.62rem,1.4vw,0.75rem)] font-medium transition active:scale-[0.96]"
               >
-                <ArrowLeft className="size-4" />
-                <span>{selectedAlbum ? selectedAlbum.name : "Player"}</span>
+                <ArrowLeft className="size-3.5" />
+                <span className="truncate max-w-[12rem]">{selectedAlbum ? selectedAlbum.name : "Voltar ao Player"}</span>
               </Button>
-
-              {!selectedAlbum && (
-                <div className="flex items-center gap-1 rounded-md bg-secondary/40 p-0.5">
-                  <Button
-                    size="sm"
-                    variant={catalogTab === "recent" ? "secondary" : "ghost"}
-                    onClick={() => { setCatalogTab("recent"); setCatalogPage(0) }}
-                    className="h-7 px-2.5 text-[clamp(0.6rem,1.4vw,0.72rem)]"
-                  >
-                    Recentes
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={catalogTab === "tracks" ? "secondary" : "ghost"}
-                    onClick={() => { setCatalogTab("tracks"); setCatalogPage(0) }}
-                    className="h-7 px-2.5 text-[clamp(0.6rem,1.4vw,0.72rem)]"
-                  >
-                    Músicas
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={catalogTab === "albums" ? "secondary" : "ghost"}
-                    onClick={() => { setCatalogTab("albums"); setCatalogPage(0) }}
-                    className="h-7 px-2.5 text-[clamp(0.6rem,1.4vw,0.72rem)]"
-                  >
-                    Álbuns
-                  </Button>
-                </div>
-              )}
+              <span className="hidden sm:inline font-semibold text-[clamp(0.7rem,1.7vw,0.85rem)] text-foreground">
+                {selectedAlbum ? "Faixas do Álbum" : "Biblioteca de Músicas"}
+              </span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchTerm}
-                  onChange={(e) => { setSearchTerm(e.target.value); setCatalogPage(0) }}
-                  placeholder="Buscar..."
-                  className="h-7 w-[clamp(6rem,16vw,10rem)] pl-7 pr-2 text-[clamp(0.62rem,1.4vw,0.75rem)]"
-                />
-              </div>
+            {/* Search Input */}
+            <div className="relative ml-auto">
+              <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={searchTerm}
+                onChange={(e) => { setSearchTerm(e.target.value); setCatalogPage(0) }}
+                placeholder="Buscar música ou álbum..."
+                className="h-7 w-[clamp(8rem,22vw,14rem)] pl-7 pr-2 text-[clamp(0.62rem,1.4vw,0.75rem)]"
+              />
+            </div>
+          </header>
 
-              <div className="flex items-center gap-1">
+          {/* Row 2: Tabs (Recentes, Músicas, Álbuns) and Pagination Controls */}
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            {/* Tabs */}
+            {!selectedAlbum ? (
+              <div className="flex items-center gap-1 rounded-lg bg-secondary/50 p-1">
                 <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  disabled={catalogPage === 0}
-                  onClick={() => setCatalogPage((p) => Math.max(0, p - 1))}
-                  className="size-7"
+                  type="button"
+                  size="sm"
+                  variant={catalogTab === "recent" ? "secondary" : "ghost"}
+                  onClick={() => { setCatalogTab("recent"); setCatalogPage(0) }}
+                  className={cn(
+                    "h-7 px-3 text-[clamp(0.62rem,1.45vw,0.75rem)] font-medium transition active:scale-[0.96]",
+                    catalogTab === "recent" ? "bg-accent text-accent-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
+                  )}
                 >
-                  <ChevronLeft className="size-4" />
+                  Recentes
                 </Button>
                 <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  disabled={!musicSource.data || (catalogPage + 1) * PAGE_SIZE >= musicSource.data.totalCount}
-                  onClick={() => setCatalogPage((p) => p + 1)}
-                  className="size-7"
+                  type="button"
+                  size="sm"
+                  variant={catalogTab === "tracks" ? "secondary" : "ghost"}
+                  onClick={() => { setCatalogTab("tracks"); setCatalogPage(0) }}
+                  className={cn(
+                    "h-7 px-3 text-[clamp(0.62rem,1.45vw,0.75rem)] font-medium transition active:scale-[0.96]",
+                    catalogTab === "tracks" ? "bg-accent text-accent-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
+                  )}
                 >
-                  <ChevronRight className="size-4" />
+                  Músicas
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={catalogTab === "albums" ? "secondary" : "ghost"}
+                  onClick={() => { setCatalogTab("albums"); setCatalogPage(0) }}
+                  className={cn(
+                    "h-7 px-3 text-[clamp(0.62rem,1.45vw,0.75rem)] font-medium transition active:scale-[0.96]",
+                    catalogTab === "albums" ? "bg-accent text-accent-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  Álbuns
                 </Button>
               </div>
+            ) : (
+              <span className="text-[clamp(0.62rem,1.4vw,0.75rem)] text-muted-foreground">
+                {musicSource.data?.totalCount ?? 0} faixas no álbum
+              </span>
+            )}
+
+            {/* Pagination & Count */}
+            <div className="flex items-center gap-1.5 ml-auto">
+              <span className="font-mono text-[clamp(0.55rem,1.2vw,0.66rem)] tabular-nums text-muted-foreground">
+                {musicSource.data && musicSource.data.totalCount > 0 ? `${Math.min((catalogPage + 1) * PAGE_SIZE, musicSource.data.totalCount)} de ${musicSource.data.totalCount}` : ""}
+              </span>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                disabled={catalogPage === 0}
+                onClick={() => setCatalogPage((p) => Math.max(0, p - 1))}
+                className="size-7 rounded-md border-border/50 bg-secondary/30 transition active:scale-[0.96]"
+                aria-label="Página anterior"
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                disabled={!musicSource.data || (catalogPage + 1) * PAGE_SIZE >= musicSource.data.totalCount}
+                onClick={() => setCatalogPage((p) => p + 1)}
+                className="size-7 rounded-md border-border/50 bg-secondary/30 transition active:scale-[0.96]"
+                aria-label="Próxima página"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
             </div>
           </div>
 
@@ -557,17 +588,18 @@ export function JellyfinMusicPanel() {
             {/* Right Column: Track Info + Controls */}
             <div className="flex min-w-0 flex-col gap-[clamp(0.45rem,1.35vh,0.85rem)]">
               {/* Header Badge */}
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between pr-14">
                 <span className="text-[clamp(0.62rem,1.5vw,0.75rem)] font-semibold uppercase tracking-wider text-muted-foreground">
                   Jellyfin · {isPlaying ? "Tocando agora" : "Pausado"}
                 </span>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   onClick={() => setViewMode("catalog")}
-                  className="h-6 gap-1 rounded-full border-border/50 px-2.5 text-[clamp(0.58rem,1.35vw,0.68rem)]"
+                  className="h-7 gap-1.5 rounded-full border-border/60 bg-secondary/50 px-3 text-[clamp(0.62rem,1.4vw,0.75rem)] font-medium transition active:scale-[0.96] hover:bg-secondary"
                 >
-                  <ListMusic className="size-3" />
+                  <ListMusic className="size-3.5" />
                   <span>Biblioteca</span>
                 </Button>
               </div>

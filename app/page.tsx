@@ -169,7 +169,7 @@ export default function Page() {
       <div
         className={`h-dvh w-dvw overflow-hidden relative flex flex-col pt-[var(--dock-safe-top)] pb-[calc(var(--dock-pad-y)+var(--dock-safe-bottom))] ${nightDockActive ? "night-dock-surface bg-background" : "bg-background"}`}
       >
-        <header className="absolute inset-x-0 top-0 z-50 flex items-start justify-end dock-px">
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-50 flex items-start justify-end dock-px">
           <SettingsPanel showTrigger />
         </header>
 
