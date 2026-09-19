@@ -13,6 +13,7 @@ import { FinancePanel } from "@/components/finance-panel"
 import { VoiceAgentPanel } from "@/components/voice-agent-panel"
 import { WindyMap } from "@/components/windy-map"
 import { JellyfinPanel } from "@/components/jellyfin-panel"
+import { JellyfinMusicPanel } from "@/components/jellyfin-music-panel"
 import { AuthGate } from "@/components/auth-gate"
 import { PanelErrorBoundary } from "@/components/panel-error-boundary"
 import { useDockPanels } from "@/components/dock-panel-provider"
@@ -29,6 +30,7 @@ const PANEL_COMPONENTS: Record<DockPanelId, () => React.ReactNode> = {
   "home-assistant": HomeAssistantPanel,
   finance: FinancePanel,
   jellyfin: JellyfinPanel,
+  "jellyfin-music": JellyfinMusicPanel,
   spotify: SpotifyExpandedPanel,
   "windy-map": WindyMap,
 }

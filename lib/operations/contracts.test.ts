@@ -6,6 +6,9 @@ import {
   jellyfinLoginInputSchema,
   jellyfinMovieSchema,
   jellyfinMoviesQuerySchema,
+  jellyfinTrackSchema,
+  jellyfinAlbumSchema,
+  jellyfinMusicQuerySchema,
   spotifyControlInputSchema,
   userProfilePatchSchema,
 } from "@/lib/operations/contracts"
@@ -54,6 +57,38 @@ describe("operation input contracts", () => {
       imageUrl: null,
       backdropUrl: null,
     }).success).toBe(true)
+  })
+
+  it("validates Jellyfin music tracks, albums, and queries", () => {
+    expect(jellyfinTrackSchema.safeParse({
+      id: "track-1",
+      name: "Song Title",
+      artistName: "Artist",
+      artists: ["Artist"],
+      album: "Album Name",
+      albumId: "album-1",
+      durationMs: 240000,
+      trackNumber: 1,
+      discNumber: 1,
+      genres: ["Rock"],
+      imageUrl: "/api/jellyfin/image/album-1?type=Primary",
+      isFavorite: false,
+    }).success).toBe(true)
+
+    expect(jellyfinAlbumSchema.safeParse({
+      id: "album-1",
+      name: "Album Name",
+      artistName: "Artist",
+      year: 2026,
+      songCount: 12,
+      imageUrl: null,
+    }).success).toBe(true)
+
+    expect(jellyfinMusicQuerySchema.parse({ mode: "albums", startIndex: "10", limit: "20" })).toMatchObject({
+      mode: "albums",
+      startIndex: 10,
+      limit: 20,
+    })
   })
 
   it("validates Home Assistant commands and finance credentials", () => {

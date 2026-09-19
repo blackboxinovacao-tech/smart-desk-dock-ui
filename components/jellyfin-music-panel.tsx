@@ -1,0 +1,723 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import Image from "next/image"
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Disc,
+  ListMusic,
+  Music,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Search,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Slider } from "@/components/ui/slider"
+import { Input } from "@/components/ui/input"
+import { cn } from "@/lib/utils"
+import { useDockDataSource } from "@/components/dock-runtime-provider"
+import { JELLYFIN_AUTH_CHANGED_EVENT } from "@/lib/jellyfin-auth"
+import {
+  jellyfinIntegrationStatusSchema,
+  jellyfinMusicApiResponseSchema,
+  type JellyfinIntegrationStatus,
+  type JellyfinMusicApiResponse,
+  type JellyfinTrack,
+  type JellyfinAlbum,
+} from "@/lib/operations/contracts"
+
+type ViewMode = "player" | "catalog"
+type CatalogTab = "recent" | "tracks" | "albums"
+type RepeatMode = "off" | "all" | "one"
+
+const PAGE_SIZE = 8
+const EMPTY_STATUS: JellyfinIntegrationStatus = {
+  connected: false,
+  url: null,
+  displayName: null,
+  serverName: null,
+  serverVersion: null,
+}
+
+function formatTime(seconds: number) {
+  if (!seconds || isNaN(seconds) || seconds < 0) return "0:00"
+  const total = Math.floor(seconds)
+  const mins = Math.floor(total / 60)
+  const secs = total % 60
+  return `${mins}:${secs.toString().padStart(2, "0")}`
+}
+
+function playbackTicks(audio: HTMLAudioElement | null) {
+  return Math.max(0, Math.round((audio?.currentTime ?? 0) * 10_000_000))
+}
+
+export function JellyfinMusicPanel() {
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const lastProgressAtRef = useRef(0)
+
+  const [status, setStatus] = useState<JellyfinIntegrationStatus>(EMPTY_STATUS)
+  const [viewMode, setViewMode] = useState<ViewMode>("player")
+  const [catalogTab, setCatalogTab] = useState<CatalogTab>("recent")
+  const [searchTerm, setSearchTerm] = useState("")
+  const [catalogPage, setCatalogPage] = useState(0)
+  const [selectedAlbum, setSelectedAlbum] = useState<JellyfinAlbum | null>(null)
+
+  // Player state
+  const [queue, setQueue] = useState<JellyfinTrack[]>([])
+  const [currentTrackIndex, setCurrentTrackIndex] = useState<number>(-1)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [volume, setVolume] = useState(80)
+  const [isMuted, setIsMuted] = useState(false)
+  const [shuffle, setShuffle] = useState(false)
+  const [repeat, setRepeat] = useState<RepeatMode>("all")
+  const [playbackError, setPlaybackError] = useState<string | null>(null)
+
+  const currentTrack = useMemo(() => {
+    if (currentTrackIndex >= 0 && currentTrackIndex < queue.length) {
+      return queue[currentTrackIndex] ?? null
+    }
+    return null
+  }, [queue, currentTrackIndex])
+
+  // Auth status check
+  const refreshStatus = useCallback(async () => {
+    try {
+      const response = await fetch("/api/integrations/jellyfin")
+      const parsed = response.ok ? jellyfinIntegrationStatusSchema.safeParse(await response.json()) : null
+      if (parsed?.success) setStatus(parsed.data)
+    } catch {
+      setStatus(EMPTY_STATUS)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshStatus()
+    window.addEventListener(JELLYFIN_AUTH_CHANGED_EVENT, refreshStatus)
+    return () => window.removeEventListener(JELLYFIN_AUTH_CHANGED_EVENT, refreshStatus)
+  }, [refreshStatus])
+
+  // Dock data source for initial music catalog
+  const fetchMusicCatalog = useCallback(async () => {
+    const query = new URLSearchParams({
+      mode: selectedAlbum ? "album-tracks" : catalogTab,
+      search: searchTerm.trim(),
+      startIndex: String(catalogPage * PAGE_SIZE),
+      limit: String(PAGE_SIZE),
+    })
+    if (selectedAlbum) query.set("albumId", selectedAlbum.id)
+
+    const response = await fetch(`/api/jellyfin/music?${query}`)
+    if (!response.ok) {
+      throw new Error("Falha ao carregar catálogo de músicas")
+    }
+    const parsed = jellyfinMusicApiResponseSchema.safeParse(await response.json())
+    if (!parsed.success) {
+      throw new Error("Resposta inválida do Jellyfin")
+    }
+    return parsed.data
+  }, [catalogPage, catalogTab, searchTerm, selectedAlbum])
+
+  const musicSource = useDockDataSource<JellyfinMusicApiResponse>("jellyfin-music", fetchMusicCatalog, {
+    panelId: "jellyfin-music",
+    schema: jellyfinMusicApiResponseSchema,
+    activeOnly: false,
+  })
+
+  // Auto-fill initial queue with tracks if queue is empty
+  useEffect(() => {
+    if (queue.length === 0 && musicSource.data?.tracks && musicSource.data.tracks.length > 0) {
+      setQueue(musicSource.data.tracks)
+      setCurrentTrackIndex(0)
+    }
+  }, [musicSource.data, queue.length])
+
+  // Jellyfin Playback Session Reporting
+  const report = useCallback((event: "start" | "progress" | "stop", track: JellyfinTrack | null) => {
+    if (!track) return
+    const audio = audioRef.current
+    void fetch("/api/jellyfin/playback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        event,
+        itemId: track.id,
+        positionTicks: playbackTicks(audio),
+        paused: audio?.paused ?? true,
+        muted: audio?.muted ?? false,
+      }),
+      keepalive: event === "stop",
+    }).catch(() => undefined)
+  }, [])
+
+  // Audio event listeners
+  const handleTimeUpdate = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    setCurrentTime(audio.currentTime)
+    if (audio.duration && !isNaN(audio.duration)) {
+      setDuration(audio.duration)
+    }
+
+    const now = Date.now()
+    if (now - lastProgressAtRef.current > 10_000) {
+      lastProgressAtRef.current = now
+      if (currentTrack) report("progress", currentTrack)
+    }
+  }, [currentTrack, report])
+
+  const handleLoadedMetadata = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    setDuration(audio.duration || 0)
+    setPlaybackError(null)
+    if (isPlaying) {
+      void audio.play().catch(() => setIsPlaying(false))
+    }
+  }, [isPlaying])
+
+  // Track switching & queue navigation
+  const playTrackAtIndex = useCallback((index: number, newQueue?: JellyfinTrack[]) => {
+    const activeQ = newQueue ?? queue
+    if (index < 0 || index >= activeQ.length) return
+
+    if (currentTrack) {
+      report("stop", currentTrack)
+    }
+
+    if (newQueue) setQueue(newQueue)
+    setCurrentTrackIndex(index)
+    setIsPlaying(true)
+    setCurrentTime(0)
+    setPlaybackError(null)
+
+    const nextTrack = activeQ[index]
+    if (audioRef.current && nextTrack) {
+      audioRef.current.src = `/api/jellyfin/audio/${nextTrack.id}`
+      audioRef.current.currentTime = 0
+      void audioRef.current.play().catch(() => {
+        setIsPlaying(false)
+        setPlaybackError("Erro ao iniciar áudio")
+      })
+      report("start", nextTrack)
+    }
+  }, [currentTrack, queue, report])
+
+  const handleNextTrack = useCallback(() => {
+    if (queue.length === 0) return
+
+    if (repeat === "one") {
+      if (audioRef.current) {
+        audioRef.current.currentTime = 0
+        void audioRef.current.play()
+      }
+      return
+    }
+
+    if (shuffle && queue.length > 1) {
+      let nextIndex = Math.floor(Math.random() * queue.length)
+      if (nextIndex === currentTrackIndex) {
+        nextIndex = (nextIndex + 1) % queue.length
+      }
+      playTrackAtIndex(nextIndex)
+      return
+    }
+
+    const nextIndex = currentTrackIndex + 1
+    if (nextIndex < queue.length) {
+      playTrackAtIndex(nextIndex)
+    } else if (repeat === "all") {
+      playTrackAtIndex(0)
+    } else {
+      setIsPlaying(false)
+      if (currentTrack) report("stop", currentTrack)
+    }
+  }, [currentTrack, currentTrackIndex, playTrackAtIndex, queue.length, repeat, report, shuffle])
+
+  const handlePreviousTrack = useCallback(() => {
+    if (queue.length === 0) return
+
+    const audio = audioRef.current
+    if (audio && audio.currentTime > 3) {
+      audio.currentTime = 0
+      setCurrentTime(0)
+      return
+    }
+
+    const prevIndex = currentTrackIndex - 1
+    if (prevIndex >= 0) {
+      playTrackAtIndex(prevIndex)
+    } else if (repeat === "all") {
+      playTrackAtIndex(queue.length - 1)
+    }
+  }, [currentTrackIndex, playTrackAtIndex, queue.length, repeat])
+
+  const handlePlayPause = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio || !currentTrack) return
+
+    if (audio.paused) {
+      void audio.play().then(() => {
+        setIsPlaying(true)
+        report("start", currentTrack)
+      }).catch(() => {
+        setIsPlaying(false)
+        setPlaybackError("Toque para autorizar áudio no dispositivo")
+      })
+    } else {
+      audio.pause()
+      setIsPlaying(false)
+      report("progress", currentTrack)
+    }
+  }, [currentTrack, report])
+
+  const handleSeek = useCallback((value: number[]) => {
+    const targetSeconds = value[0] ?? 0
+    if (audioRef.current) {
+      audioRef.current.currentTime = targetSeconds
+      setCurrentTime(targetSeconds)
+    }
+  }, [])
+
+  const handleVolumeChange = useCallback((value: number[]) => {
+    const newVol = value[0] ?? 0
+    setVolume(newVol)
+    setIsMuted(newVol === 0)
+    if (audioRef.current) {
+      audioRef.current.volume = newVol / 100
+      audioRef.current.muted = newVol === 0
+    }
+  }, [])
+
+  const toggleMute = useCallback(() => {
+    if (!audioRef.current) return
+    const nextMuted = !isMuted
+    setIsMuted(nextMuted)
+    audioRef.current.muted = nextMuted
+  }, [isMuted])
+
+  const toggleShuffle = useCallback(() => {
+    setShuffle((prev) => !prev)
+  }, [])
+
+  const cycleRepeat = useCallback(() => {
+    setRepeat((prev) => (prev === "off" ? "all" : prev === "all" ? "one" : "off"))
+  }, [])
+
+  // Sync volume with element
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = isMuted ? 0 : volume / 100
+    }
+  }, [isMuted, volume])
+
+  // Handle Album Selection
+  const handleSelectAlbum = useCallback((album: JellyfinAlbum) => {
+    setSelectedAlbum(album)
+    setCatalogTab("tracks")
+    setCatalogPage(0)
+  }, [])
+
+  // Empty state: not connected
+  if (!status.connected) {
+    return (
+      <section
+        aria-labelledby="jellyfin-music-heading"
+        className="dock-px flex size-full items-center justify-center overflow-hidden py-[clamp(0.45rem,1.4vh,0.95rem)] pb-[clamp(1rem,3vh,1.8rem)]"
+      >
+        <div className="flex max-w-sm flex-col items-center text-center">
+          <div className="flex size-[clamp(3rem,8vw,4.5rem)] items-center justify-center rounded-2xl bg-secondary/80 text-muted-foreground shadow-sm">
+            <Music className="size-[clamp(1.5rem,4vw,2.25rem)]" aria-hidden="true" />
+          </div>
+          <h2 id="jellyfin-music-heading" className="mt-3 text-[clamp(0.88rem,2.1vw,1.15rem)] font-semibold text-foreground">
+            Músicas do Jellyfin
+          </h2>
+          <p className="mt-1.5 text-[clamp(0.68rem,1.6vw,0.85rem)] leading-relaxed text-muted-foreground">
+            Conecte sua conta do Jellyfin em Configurações para ouvir suas músicas e álbuns diretamente no Dock.
+          </p>
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <section
+      aria-labelledby="jellyfin-music-heading"
+      className="dock-px h-full w-full overflow-hidden py-[clamp(0.45rem,1.4vh,0.95rem)] pb-[clamp(1rem,3vh,1.8rem)]"
+    >
+      {/* Hidden Native Audio Element */}
+      <audio
+        ref={audioRef}
+        preload="metadata"
+        onTimeUpdate={handleTimeUpdate}
+        onLoadedMetadata={handleLoadedMetadata}
+        onEnded={handleNextTrack}
+        onError={() => setPlaybackError("Não foi possível carregar o arquivo de áudio")}
+      />
+
+      {/* VIEW: CATALOG / LIBRARY */}
+      {viewMode === "catalog" ? (
+        <div className="flex h-full min-h-0 flex-col gap-2">
+          {/* Top Bar with Tabs and Back button */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/40 pb-2">
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  if (selectedAlbum) {
+                    setSelectedAlbum(null)
+                    setCatalogTab("albums")
+                  } else {
+                    setViewMode("player")
+                  }
+                }}
+                className="h-8 gap-1.5 px-2 text-[clamp(0.65rem,1.5vw,0.78rem)] font-medium"
+              >
+                <ArrowLeft className="size-4" />
+                <span>{selectedAlbum ? selectedAlbum.name : "Player"}</span>
+              </Button>
+
+              {!selectedAlbum && (
+                <div className="flex items-center gap-1 rounded-md bg-secondary/40 p-0.5">
+                  <Button
+                    size="sm"
+                    variant={catalogTab === "recent" ? "secondary" : "ghost"}
+                    onClick={() => { setCatalogTab("recent"); setCatalogPage(0) }}
+                    className="h-7 px-2.5 text-[clamp(0.6rem,1.4vw,0.72rem)]"
+                  >
+                    Recentes
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={catalogTab === "tracks" ? "secondary" : "ghost"}
+                    onClick={() => { setCatalogTab("tracks"); setCatalogPage(0) }}
+                    className="h-7 px-2.5 text-[clamp(0.6rem,1.4vw,0.72rem)]"
+                  >
+                    Músicas
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={catalogTab === "albums" ? "secondary" : "ghost"}
+                    onClick={() => { setCatalogTab("albums"); setCatalogPage(0) }}
+                    className="h-7 px-2.5 text-[clamp(0.6rem,1.4vw,0.72rem)]"
+                  >
+                    Álbuns
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={searchTerm}
+                  onChange={(e) => { setSearchTerm(e.target.value); setCatalogPage(0) }}
+                  placeholder="Buscar..."
+                  className="h-7 w-[clamp(6rem,16vw,10rem)] pl-7 pr-2 text-[clamp(0.62rem,1.4vw,0.75rem)]"
+                />
+              </div>
+
+              <div className="flex items-center gap-1">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={catalogPage === 0}
+                  onClick={() => setCatalogPage((p) => Math.max(0, p - 1))}
+                  className="size-7"
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={!musicSource.data || (catalogPage + 1) * PAGE_SIZE >= musicSource.data.totalCount}
+                  onClick={() => setCatalogPage((p) => p + 1)}
+                  className="size-7"
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Catalog Content Grid */}
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {catalogTab === "albums" && !selectedAlbum ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {musicSource.data?.albums.map((album) => (
+                  <button
+                    key={album.id}
+                    type="button"
+                    onClick={() => handleSelectAlbum(album)}
+                    className="group flex flex-col items-center rounded-lg border border-border/40 bg-secondary/20 p-2 text-center transition active:scale-[0.98] hover:bg-secondary/40"
+                  >
+                    <div className="relative aspect-square w-full overflow-hidden rounded-md bg-secondary/80">
+                      {album.imageUrl ? (
+                        <Image src={album.imageUrl} alt="" fill unoptimized className="object-cover" />
+                      ) : (
+                        <div className="flex size-full items-center justify-center text-muted-foreground">
+                          <Disc className="size-8 opacity-40" />
+                        </div>
+                      )}
+                    </div>
+                    <span className="mt-1.5 line-clamp-1 w-full text-[clamp(0.65rem,1.5vw,0.78rem)] font-medium text-foreground">
+                      {album.name}
+                    </span>
+                    <span className="line-clamp-1 w-full text-[clamp(0.55rem,1.3vw,0.68rem)] text-muted-foreground">
+                      {album.artistName ?? "Vários Artistas"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {musicSource.data?.tracks.map((track, idx) => {
+                  const isCurrent = currentTrack?.id === track.id
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => {
+                        playTrackAtIndex(idx, musicSource.data?.tracks)
+                        setViewMode("player")
+                      }}
+                      className={cn(
+                        "flex items-center gap-2 rounded-lg border p-1.5 text-left transition active:scale-[0.98]",
+                        isCurrent
+                          ? "border-accent bg-secondary/60 text-foreground"
+                          : "border-border/40 bg-secondary/20 hover:bg-secondary/40"
+                      )}
+                    >
+                      <div className="relative size-10 shrink-0 overflow-hidden rounded bg-secondary">
+                        {track.imageUrl ? (
+                          <Image src={track.imageUrl} alt="" fill unoptimized className="object-cover" />
+                        ) : (
+                          <div className="flex size-full items-center justify-center text-muted-foreground">
+                            <Disc className="size-5 opacity-40" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className={cn("truncate text-[clamp(0.68rem,1.6vw,0.82rem)] font-medium", isCurrent && "text-foreground font-semibold")}>
+                          {track.name}
+                        </p>
+                        <p className="truncate text-[clamp(0.58rem,1.35vw,0.7rem)] text-muted-foreground">
+                          {track.artistName} {track.album ? `· ${track.album}` : ""}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-mono text-[clamp(0.55rem,1.3vw,0.65rem)] text-muted-foreground tabular-nums">
+                        {formatTime(track.durationMs / 1000)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        /* VIEW: MAIN PLAYER (COCKPIT 2-COLUMN LAYOUT) */
+        <div className="flex h-full min-h-0 flex-col justify-between">
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(9rem,0.75fr)_minmax(0,1.35fr)] items-center gap-[clamp(1rem,3vw,2.5rem)]">
+            {/* Left Column: Big Album Art */}
+            <div className="flex min-h-0 items-center justify-center">
+              <div className="relative aspect-square h-[min(60vh,19rem)] max-h-full max-w-full overflow-hidden rounded-xl border border-border/50 bg-secondary/40 shadow-inner">
+                {currentTrack?.imageUrl ? (
+                  <Image
+                    src={currentTrack.imageUrl}
+                    alt=""
+                    fill
+                    unoptimized
+                    priority
+                    className="object-cover"
+                    draggable={false}
+                  />
+                ) : (
+                  <div className="flex size-full flex-col items-center justify-center gap-2 text-muted-foreground">
+                    <Disc className="size-16 opacity-30 animate-[spin_10s_linear_infinite]" />
+                    <span className="text-[clamp(0.6rem,1.4vw,0.72rem)] opacity-40">Jellyfin Audio</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right Column: Track Info + Controls */}
+            <div className="flex min-w-0 flex-col gap-[clamp(0.45rem,1.35vh,0.85rem)]">
+              {/* Header Badge */}
+              <div className="flex items-center justify-between">
+                <span className="text-[clamp(0.62rem,1.5vw,0.75rem)] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Jellyfin · {isPlaying ? "Tocando agora" : "Pausado"}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setViewMode("catalog")}
+                  className="h-6 gap-1 rounded-full border-border/50 px-2.5 text-[clamp(0.58rem,1.35vw,0.68rem)]"
+                >
+                  <ListMusic className="size-3" />
+                  <span>Biblioteca</span>
+                </Button>
+              </div>
+
+              {/* Title & Artist */}
+              <div className="min-w-0">
+                <h1 className="truncate text-[clamp(1.35rem,3.8vw,2.5rem)] font-bold leading-tight text-foreground">
+                  {currentTrack?.name ?? "Nenhuma música selecionada"}
+                </h1>
+                <p className="mt-0.5 truncate text-[clamp(0.8rem,2vw,1.1rem)] text-muted-foreground">
+                  {currentTrack?.artistName ?? "Selecione uma faixa da biblioteca"}
+                </p>
+                {currentTrack?.album && (
+                  <p className="truncate text-[clamp(0.68rem,1.6vw,0.85rem)] text-muted-foreground/70">
+                    {currentTrack.album}
+                  </p>
+                )}
+              </div>
+
+              {/* Progress Slider */}
+              <div className="space-y-1">
+                <Slider
+                  value={[currentTime]}
+                  min={0}
+                  max={duration || 100}
+                  step={1}
+                  disabled={!currentTrack}
+                  aria-label="Progresso da música"
+                  onValueChange={handleSeek}
+                  className="cursor-pointer"
+                />
+                <div className="flex justify-between font-mono text-[clamp(0.58rem,1.35vw,0.7rem)] text-muted-foreground tabular-nums">
+                  <span>{formatTime(currentTime)}</span>
+                  <span>{formatTime(duration)}</span>
+                </div>
+              </div>
+
+              {/* Transport Controls */}
+              <div className="flex items-center justify-center gap-[clamp(0.65rem,1.8vw,1.2rem)]">
+                {/* Shuffle */}
+                <Button
+                  size="icon-lg"
+                  variant="ghost"
+                  disabled={!currentTrack}
+                  aria-label={shuffle ? "Desativar aleatório" : "Ativar aleatório"}
+                  onClick={toggleShuffle}
+                  className={cn(
+                    "size-[clamp(2.1rem,4.6vw,2.8rem)] rounded-full transition active:scale-[0.96]",
+                    shuffle ? "text-foreground bg-secondary" : "text-muted-foreground"
+                  )}
+                >
+                  <Shuffle className="size-[clamp(0.95rem,2.3vw,1.2rem)]" />
+                </Button>
+
+                {/* Previous */}
+                <Button
+                  size="icon-lg"
+                  variant="ghost"
+                  disabled={!currentTrack}
+                  aria-label="Faixa anterior"
+                  onClick={handlePreviousTrack}
+                  className="size-[clamp(2.25rem,5vw,3rem)] rounded-full transition active:scale-[0.96]"
+                >
+                  <SkipBack className="size-[clamp(1.1rem,2.8vw,1.4rem)]" fill="currentColor" />
+                </Button>
+
+                {/* Play / Pause */}
+                <Button
+                  size="icon-lg"
+                  disabled={!currentTrack}
+                  aria-label={isPlaying ? "Pausar" : "Tocar"}
+                  onClick={handlePlayPause}
+                  className="size-[clamp(3.1rem,6.8vw,4.2rem)] rounded-full bg-foreground text-background shadow-md transition active:scale-[0.96] hover:bg-foreground/90"
+                >
+                  {isPlaying ? (
+                    <Pause className="size-[clamp(1.3rem,3.5vw,1.75rem)]" fill="currentColor" />
+                  ) : (
+                    <Play className="ml-0.5 size-[clamp(1.3rem,3.5vw,1.75rem)]" fill="currentColor" />
+                  )}
+                </Button>
+
+                {/* Next */}
+                <Button
+                  size="icon-lg"
+                  variant="ghost"
+                  disabled={!currentTrack}
+                  aria-label="Próxima faixa"
+                  onClick={handleNextTrack}
+                  className="size-[clamp(2.25rem,5vw,3rem)] rounded-full transition active:scale-[0.96]"
+                >
+                  <SkipForward className="size-[clamp(1.1rem,2.8vw,1.4rem)]" fill="currentColor" />
+                </Button>
+
+                {/* Repeat */}
+                <Button
+                  size="icon-lg"
+                  variant="ghost"
+                  disabled={!currentTrack}
+                  aria-label={`Repetir: ${repeat}`}
+                  onClick={cycleRepeat}
+                  className={cn(
+                    "size-[clamp(2.1rem,4.6vw,2.8rem)] rounded-full transition active:scale-[0.96]",
+                    repeat !== "off" ? "text-foreground bg-secondary" : "text-muted-foreground"
+                  )}
+                >
+                  {repeat === "one" ? (
+                    <Repeat1 className="size-[clamp(0.95rem,2.3vw,1.2rem)]" />
+                  ) : (
+                    <Repeat className="size-[clamp(0.95rem,2.3vw,1.2rem)]" />
+                  )}
+                </Button>
+              </div>
+
+              {/* Volume Bar & Feedback */}
+              <div className="flex items-center gap-2 rounded-md bg-secondary/30 px-3 py-1.5">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  onClick={toggleMute}
+                  aria-label={isMuted ? "Desmutar" : "Mutar"}
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                >
+                  {isMuted || volume === 0 ? (
+                    <VolumeX className="size-3.5" />
+                  ) : (
+                    <Volume2 className="size-3.5" />
+                  )}
+                </Button>
+                <Slider
+                  value={[isMuted ? 0 : volume]}
+                  min={0}
+                  max={100}
+                  step={5}
+                  aria-label="Volume"
+                  onValueChange={handleVolumeChange}
+                  className="w-[clamp(5rem,14vw,9rem)]"
+                />
+                <span className="font-mono text-[clamp(0.55rem,1.3vw,0.68rem)] text-muted-foreground tabular-nums">
+                  {isMuted ? "0%" : `${volume}%`}
+                </span>
+                {playbackError && (
+                  <span className="ml-auto line-clamp-1 text-[clamp(0.55rem,1.3vw,0.68rem)] text-destructive">
+                    {playbackError}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}

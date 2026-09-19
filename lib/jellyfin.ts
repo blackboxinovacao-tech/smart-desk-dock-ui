@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto"
 import { z } from "zod"
 import { getIntegrationSecret } from "@/lib/integration-secrets"
-import { jellyfinMoviesApiResponseSchema, type JellyfinMovie } from "@/lib/operations/contracts"
+import {
+  jellyfinMoviesApiResponseSchema,
+  jellyfinMusicApiResponseSchema,
+  type JellyfinMovie,
+  type JellyfinMusicQuery,
+  type JellyfinTrack,
+  type JellyfinAlbum,
+} from "@/lib/operations/contracts"
 import { OperationFailure, upstreamError } from "@/lib/operations/errors"
 import { parseAllowedJellyfinHosts, validateJellyfinUrl } from "@/lib/operations/jellyfin-policy"
 
@@ -45,6 +52,40 @@ const upstreamMovieSchema = z.object({
 
 const upstreamMovieListSchema = z.object({
   Items: z.array(upstreamMovieSchema).default([]),
+  TotalRecordCount: z.number().int().nonnegative().default(0),
+  StartIndex: z.number().int().nonnegative().default(0),
+}).passthrough()
+
+const upstreamTrackSchema = z.object({
+  Id: z.string().min(1),
+  Name: z.string().nullable().optional(),
+  Artists: z.array(z.string()).nullable().optional(),
+  ArtistItems: z.array(z.object({ Id: z.string().optional(), Name: z.string().optional() }).passthrough()).nullable().optional(),
+  Album: z.string().nullable().optional(),
+  AlbumId: z.string().nullable().optional(),
+  AlbumPrimaryImageTag: z.string().nullable().optional(),
+  RunTimeTicks: z.number().int().nonnegative().nullable().optional(),
+  IndexNumber: z.number().int().nullable().optional(),
+  ParentIndexNumber: z.number().int().nullable().optional(),
+  Genres: z.array(z.string()).nullable().optional(),
+  ImageTags: z.record(z.string(), z.string().nullable()).nullable().optional(),
+  UserData: z.object({
+    IsFavorite: z.boolean().optional(),
+  }).passthrough().nullable().optional(),
+}).passthrough()
+
+const upstreamAlbumSchema = z.object({
+  Id: z.string().min(1),
+  Name: z.string().nullable().optional(),
+  AlbumArtist: z.string().nullable().optional(),
+  Artists: z.array(z.string()).nullable().optional(),
+  ProductionYear: z.number().int().nullable().optional(),
+  ChildCount: z.number().int().nonnegative().nullable().optional(),
+  ImageTags: z.record(z.string(), z.string().nullable()).nullable().optional(),
+}).passthrough()
+
+const upstreamMusicListSchema = z.object({
+  Items: z.array(z.record(z.string(), z.unknown())).default([]),
   TotalRecordCount: z.number().int().nonnegative().default(0),
   StartIndex: z.number().int().nonnegative().default(0),
 }).passthrough()
@@ -233,6 +274,121 @@ export async function fetchJellyfinMovies(
   })
 }
 
+export async function fetchJellyfinMusic(
+  connection: JellyfinConnection,
+  options: JellyfinMusicQuery,
+) {
+  const query = new URLSearchParams({
+    userId: connection.jellyfinUserId,
+    enableUserData: "true",
+    enableImages: "true",
+    imageTypeLimit: "1",
+    startIndex: String(options.startIndex),
+    limit: String(options.limit),
+  })
+
+  if (options.search) {
+    query.set("searchTerm", options.search)
+  }
+
+  if (options.mode === "albums") {
+    query.set("recursive", "true")
+    query.set("includeItemTypes", "MusicAlbum")
+    query.set("sortBy", "SortName")
+    query.set("sortOrder", "Ascending")
+  } else if (options.mode === "album-tracks" && options.albumId) {
+    query.set("parentId", options.albumId)
+    query.set("recursive", "true")
+    query.set("includeItemTypes", "Audio")
+    query.set("sortBy", "ParentIndexNumber,IndexNumber,SortName")
+    query.set("sortOrder", "Ascending")
+    query.set("fields", "Genres,Artists,ArtistItems,AlbumArtist,Album,ParentIndexNumber,IndexNumber,RunTimeTicks")
+  } else if (options.mode === "tracks") {
+    query.set("recursive", "true")
+    query.set("includeItemTypes", "Audio")
+    query.set("sortBy", "SortName")
+    query.set("sortOrder", "Ascending")
+    query.set("fields", "Genres,Artists,ArtistItems,AlbumArtist,Album,ParentIndexNumber,IndexNumber,RunTimeTicks")
+  } else {
+    // "recent" mode (default)
+    query.set("recursive", "true")
+    query.set("includeItemTypes", "Audio")
+    query.set("sortBy", "DateCreated")
+    query.set("sortOrder", "Descending")
+    query.set("fields", "Genres,Artists,ArtistItems,AlbumArtist,Album,ParentIndexNumber,IndexNumber,RunTimeTicks")
+  }
+
+  const response = await jellyfinFetch(connection.url, `/Items?${query}`, connection.deviceId, connection.accessToken)
+  if (!response.ok) throw jellyfinFailure(response.status, "Consulta de músicas do Jellyfin")
+
+  const json = await response.json()
+  const parsed = upstreamMusicListSchema.safeParse(json)
+  if (!parsed.success) {
+    throw new OperationFailure(upstreamError("JELLYFIN_RESPONSE_INVALID", "O Jellyfin retornou uma biblioteca de música inválida", { retryable: false }))
+  }
+
+  const tracks: JellyfinTrack[] = []
+  const albums: JellyfinAlbum[] = []
+
+  if (options.mode === "albums") {
+    for (const item of parsed.data.Items) {
+      const album = upstreamAlbumSchema.safeParse(item)
+      if (album.success) {
+        const d = album.data
+        const artist = d.AlbumArtist?.trim() || d.Artists?.[0]?.trim() || null
+        albums.push({
+          id: d.Id,
+          name: d.Name?.trim() || "Álbum sem título",
+          artistName: artist,
+          year: d.ProductionYear ?? null,
+          songCount: d.ChildCount ?? null,
+          imageUrl: d.ImageTags?.Primary ? `/api/jellyfin/image/${d.Id}?type=Primary` : null,
+        })
+      }
+    }
+  } else {
+    for (const item of parsed.data.Items) {
+      const track = upstreamTrackSchema.safeParse(item)
+      if (track.success) {
+        const d = track.data
+        const artists = (d.Artists && d.Artists.length > 0)
+          ? d.Artists.map((a) => a.trim()).filter(Boolean)
+          : (d.ArtistItems && d.ArtistItems.length > 0)
+            ? d.ArtistItems.map((a) => a.Name?.trim() || "").filter(Boolean)
+            : []
+        const artistName = artists.join(", ") || "Artista Desconhecido"
+        const durationMs = d.RunTimeTicks ? Math.round(d.RunTimeTicks / 10_000) : 0
+        const imageId = d.ImageTags?.Primary ? d.Id : d.AlbumId
+        const imageUrl = imageId ? `/api/jellyfin/image/${imageId}?type=Primary` : null
+
+        tracks.push({
+          id: d.Id,
+          name: d.Name?.trim() || "Faixa sem título",
+          artistName,
+          artists,
+          album: d.Album?.trim() || null,
+          albumId: d.AlbumId ?? null,
+          durationMs,
+          trackNumber: d.IndexNumber ?? null,
+          discNumber: d.ParentIndexNumber ?? null,
+          genres: d.Genres ?? [],
+          imageUrl,
+          isFavorite: Boolean(d.UserData?.IsFavorite),
+        })
+      }
+    }
+  }
+
+  return jellyfinMusicApiResponseSchema.parse({
+    connected: true,
+    mode: options.mode,
+    startIndex: parsed.data.StartIndex,
+    totalCount: parsed.data.TotalRecordCount,
+    tracks,
+    albums,
+  })
+}
+
 export async function fetchJellyfinImage(connection: JellyfinConnection, itemId: string, type: "Primary" | "Backdrop") {
   const query = new URLSearchParams({
     maxWidth: type === "Primary" ? "400" : "1280",
@@ -277,6 +433,32 @@ export async function fetchJellyfinVideo(connection: JellyfinConnection, itemId:
     { method: request.method, headers, signal: request.signal },
   )
   if (!response.ok && response.status !== 206) throw jellyfinFailure(response.status, "Reprodução do Jellyfin")
+  return response
+}
+
+export async function fetchJellyfinAudio(connection: JellyfinConnection, itemId: string, request: Request) {
+  const query = new URLSearchParams({
+    UserId: connection.jellyfinUserId,
+    DeviceId: connection.deviceId,
+    Container: "opus,mp3,aac,m4a,flac,webma,webm,wav,ogg",
+    TranscodingContainer: "mp3",
+    TranscodingProtocol: "http",
+    AudioCodec: "mp3",
+    MaxStreamingBitrate: "32000000",
+    EnableRemoteMedia: "true",
+  })
+  const headers = new Headers({ Accept: "audio/*" })
+  const range = request.headers.get("range")
+  if (range) headers.set("Range", range)
+
+  const response = await jellyfinFetch(
+    connection.url,
+    `/Audio/${encodeURIComponent(itemId)}/universal?${query}`,
+    connection.deviceId,
+    connection.accessToken,
+    { method: request.method, headers, signal: request.signal },
+  )
+  if (!response.ok && response.status !== 206) throw jellyfinFailure(response.status, "Reprodução de áudio do Jellyfin")
   return response
 }
 

@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { authenticateJellyfin, fetchJellyfinMovies, fetchJellyfinVideo, type JellyfinConnection } from "@/lib/jellyfin"
+import {
+  authenticateJellyfin,
+  fetchJellyfinAudio,
+  fetchJellyfinMovies,
+  fetchJellyfinMusic,
+  fetchJellyfinVideo,
+  type JellyfinConnection,
+} from "@/lib/jellyfin"
 
 const SERVER_URL = "https://jellyfin.blackboxinovacao.com.br"
 const USER_ID = "11111111-1111-4111-8111-111111111111"
 const MOVIE_ID = "22222222-2222-4222-8222-222222222222"
+const TRACK_ID = "33333333-3333-4333-8333-333333333333"
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -113,6 +121,72 @@ describe("Jellyfin gateway", () => {
     await fetchJellyfinVideo(connection, MOVIE_ID, request)
 
     const [upstreamUrl, init] = fetchMock.mock.calls[0] as [URL, RequestInit]
+    expect(String(upstreamUrl)).not.toContain("private-token")
+    expect(new Headers(init.headers).get("range")).toBe("bytes=0-2")
+    expect(new Headers(init.headers).get("authorization")).toContain("private-token")
+  })
+
+  it("normalizes music tracks and albums without leaking tokens", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      Items: [{
+        Id: TRACK_ID,
+        Name: "Example Song",
+        Artists: ["Example Artist"],
+        Album: "Example Album",
+        AlbumId: "album-id",
+        RunTimeTicks: 2400000000,
+        ImageTags: { Primary: "tag" },
+        UserData: { IsFavorite: true },
+      }],
+      TotalRecordCount: 1,
+      StartIndex: 0,
+    }), { status: 200, headers: { "Content-Type": "application/json" } }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+
+    const result = await fetchJellyfinMusic(connection, { mode: "recent", search: "", startIndex: 0, limit: 10 })
+
+    expect(result.tracks[0]).toMatchObject({
+      id: TRACK_ID,
+      name: "Example Song",
+      artistName: "Example Artist",
+      album: "Example Album",
+      durationMs: 240000,
+      imageUrl: `/api/jellyfin/image/${TRACK_ID}?type=Primary`,
+      isFavorite: true,
+    })
+    const upstreamUrl = String(fetchMock.mock.calls[0]?.[0])
+    expect(upstreamUrl).toContain("includeItemTypes=Audio")
+    expect(upstreamUrl).not.toContain("private-token")
+  })
+
+  it("proxies audio stream byte ranges to Jellyfin universal endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(new Uint8Array([4, 5, 6]), {
+      status: 206,
+      headers: { "Content-Type": "audio/mp3", "Content-Range": "bytes 0-2/3" },
+    }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+    const request = new Request(`https://dock.example.com/api/jellyfin/audio/${TRACK_ID}`, {
+      headers: { Range: "bytes=0-2" },
+    })
+
+    await fetchJellyfinAudio(connection, TRACK_ID, request)
+
+    const [upstreamUrl, init] = fetchMock.mock.calls[0] as [URL, RequestInit]
+    expect(String(upstreamUrl)).toContain(`/Audio/${TRACK_ID}/universal`)
     expect(String(upstreamUrl)).not.toContain("private-token")
     expect(new Headers(init.headers).get("range")).toBe("bytes=0-2")
     expect(new Headers(init.headers).get("authorization")).toContain("private-token")
