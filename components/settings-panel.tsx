@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { Bell, BriefcaseBusiness, Check, ChevronDown, ChevronUp, Clapperboard, Clock3, Eye, EyeOff, KeyRound, LayoutDashboard, LogOut, Palette, RefreshCw, Search, Settings, Volume2, Vibrate, X } from "lucide-react"
 import { authClient } from "@/lib/auth-client"
 import { writeSelectedCalendarIds } from "@/lib/calendar-settings"
@@ -133,6 +134,7 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
   const homeAssistantPatchQueueRef = useRef<Promise<void>>(Promise.resolve())
   const panelRef = useRef<HTMLDivElement>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [mounted, setMounted] = useState(false)
 
   const patchProfile = useCallback((patch: UserProfilePatch) => {
     updateProfile(patch)
@@ -266,6 +268,21 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
       setHomeAssistantCatalogLoading(false)
     }
   }, [])
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsOpen(false)
+      }
+    }
+    window.addEventListener("keydown", handleGlobalKeyDown)
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown)
+  }, [isOpen])
 
   useEffect(() => {
     if (isOpen) {
@@ -622,52 +639,45 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
       .some((value) => value.toLocaleLowerCase("pt-BR").includes(normalizedHomeAssistantSearch))
   })
 
-  return (
-    <>
-      {showTrigger && (
-        <button
-          type="button"
-          onClick={() => setIsOpen(true)}
-          className={`${SETTINGS_ICON_BUTTON_CLASS} text-muted-foreground/70 pointer-events-auto`}
-          aria-label="Configurações"
-        >
-          <Settings className="size-4" />
-        </button>
-      )}
-
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-stretch justify-end bg-background/75 p-[calc(var(--dock-pad-y)+0.25rem)]"
-          onKeyDown={(e) => { if (e.key === "Escape") setIsOpen(false) }}
-          onClick={(e) => { if (e.target === e.currentTarget) setIsOpen(false) }}
-        >
-          <div
-            ref={panelRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="settings-heading"
-            className="flex h-full min-w-0 w-[min(28rem,calc(100vw-1rem))] flex-col rounded-xl border border-border/55 bg-card px-[clamp(0.75rem,2vw,1rem)] py-[clamp(0.7rem,1.5vh,0.95rem)] text-card-foreground"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div id="settings-heading" className="text-[clamp(0.9rem,2vw,1rem)] font-medium leading-tight text-foreground">
-                  Configurações
-                </div>
-                <div className="mt-0.5 text-[clamp(0.66rem,1.5vw,0.75rem)] leading-snug text-muted-foreground">
-                  Dock e agenda
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                className={SETTINGS_ICON_BUTTON_CLASS}
-                aria-label="Fechar configurações"
-              >
-                <X className="size-4" />
-              </button>
+  const modalContent = isOpen ? (
+    <div
+      className="fixed inset-0 z-[100] flex items-stretch justify-end bg-background/80 p-[calc(var(--dock-pad-y)+0.25rem)] pointer-events-auto backdrop-blur-[2px]"
+      onKeyDown={(e) => { if (e.key === "Escape") setIsOpen(false) }}
+      onClick={(e) => { if (e.target === e.currentTarget) setIsOpen(false) }}
+      onWheel={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-heading"
+        className="flex h-full min-w-0 w-[min(28rem,calc(100vw-1rem))] flex-col rounded-xl border border-border/55 bg-card px-[clamp(0.75rem,2vw,1rem)] py-[clamp(0.7rem,1.5vh,0.95rem)] text-card-foreground shadow-2xl pointer-events-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-3">
+          <div>
+            <div id="settings-heading" className="text-[clamp(0.9rem,2vw,1rem)] font-medium leading-tight text-foreground">
+              Configurações
             </div>
+            <div className="mt-0.5 text-[clamp(0.66rem,1.5vw,0.75rem)] leading-snug text-muted-foreground">
+              Dock e agenda
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsOpen(false)}
+            className={`${SETTINGS_ICON_BUTTON_CLASS} cursor-pointer hover:bg-secondary hover:text-foreground`}
+            aria-label="Fechar configurações"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
 
-            <div className="mt-3 min-h-0 flex-1 flex flex-col gap-2 overflow-y-auto overscroll-contain pr-1">
+        <div
+          className="mt-3 min-h-0 flex-1 flex flex-col gap-2 overflow-y-auto overscroll-contain pr-1 touch-pan-y"
+          style={{ WebkitOverflowScrolling: "touch" }}
+        >
               <section className={SETTINGS_SECTION_CLASS}>
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -1490,7 +1500,22 @@ export function SettingsPanel({ showTrigger = true }: { showTrigger?: boolean })
             </div>
           </div>
         </div>
+      ) : null
+
+  return (
+    <>
+      {showTrigger && (
+        <button
+          type="button"
+          onClick={() => setIsOpen(true)}
+          className={`${SETTINGS_ICON_BUTTON_CLASS} text-muted-foreground/70 pointer-events-auto cursor-pointer`}
+          aria-label="Configurações"
+        >
+          <Settings className="size-4" />
+        </button>
       )}
+
+      {mounted && modalContent ? createPortal(modalContent, document.body) : modalContent}
     </>
   )
 }
