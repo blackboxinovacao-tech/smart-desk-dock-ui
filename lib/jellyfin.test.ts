@@ -4,6 +4,7 @@ import {
   fetchJellyfinAudio,
   fetchJellyfinMovies,
   fetchJellyfinMusic,
+  fetchJellyfinMusicFilters,
   fetchJellyfinVideo,
   type JellyfinConnection,
 } from "@/lib/jellyfin"
@@ -190,5 +191,62 @@ describe("Jellyfin gateway", () => {
     expect(String(upstreamUrl)).not.toContain("private-token")
     expect(new Headers(init.headers).get("range")).toBe("bytes=0-2")
     expect(new Headers(init.headers).get("authorization")).toContain("private-token")
+  })
+
+  it("passes genre and year filters when querying Jellyfin music", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      Items: [],
+      TotalRecordCount: 0,
+      StartIndex: 0,
+    }), { status: 200, headers: { "Content-Type": "application/json" } }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+
+    await fetchJellyfinMusic(connection, {
+      mode: "tracks",
+      search: "",
+      genre: "Rock",
+      year: 2024,
+      startIndex: 0,
+      limit: 10,
+    })
+
+    const upstreamUrl = String(fetchMock.mock.calls[0]?.[0])
+    expect(upstreamUrl).toContain("genres=Rock")
+    expect(upstreamUrl).toContain("years=2024")
+  })
+
+  it("fetches available music genres and years from Jellyfin", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        Items: [{ Name: "Jazz" }, { Name: "Rock" }, { Name: "Blues" }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        Items: [{ Name: "2024" }, { Name: "2022" }, { Name: "1999" }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+
+    const filters = await fetchJellyfinMusicFilters(connection)
+
+    expect(filters.genres).toEqual(["Jazz", "Rock", "Blues"])
+    expect(filters.years).toEqual([2024, 2022, 1999])
+
+    const firstUrl = String(fetchMock.mock.calls[0]?.[0])
+    const secondUrl = String(fetchMock.mock.calls[1]?.[0])
+    expect(firstUrl).toContain("/MusicGenres")
+    expect(secondUrl).toContain("/Years")
   })
 })

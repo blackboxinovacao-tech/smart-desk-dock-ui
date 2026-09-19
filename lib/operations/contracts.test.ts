@@ -9,6 +9,7 @@ import {
   jellyfinTrackSchema,
   jellyfinAlbumSchema,
   jellyfinMusicQuerySchema,
+  jellyfinMusicFiltersApiResponseSchema,
   spotifyControlInputSchema,
   userProfilePatchSchema,
 } from "@/lib/operations/contracts"
@@ -84,11 +85,23 @@ describe("operation input contracts", () => {
       imageUrl: null,
     }).success).toBe(true)
 
-    expect(jellyfinMusicQuerySchema.parse({ mode: "albums", startIndex: "10", limit: "20" })).toMatchObject({
+    expect(jellyfinMusicQuerySchema.parse({ mode: "albums", startIndex: "10", limit: "20", genre: "Rock", year: "2024" })).toMatchObject({
       mode: "albums",
       startIndex: 10,
       limit: 20,
+      genre: "Rock",
+      year: 2024,
     })
+
+    expect(jellyfinMusicFiltersApiResponseSchema.safeParse({
+      genres: ["Rock", "Pop", "Jazz"],
+      years: [2024, 2023, 2020],
+    }).success).toBe(true)
+
+    expect(jellyfinMusicFiltersApiResponseSchema.safeParse({
+      genres: "Rock",
+      years: [2024],
+    }).success).toBe(false)
   })
 
   it("validates Home Assistant commands and finance credentials", () => {

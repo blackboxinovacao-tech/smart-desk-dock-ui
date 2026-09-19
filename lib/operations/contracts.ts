@@ -193,6 +193,8 @@ export type JellyfinAlbum = z.infer<typeof jellyfinAlbumSchema>
 export const jellyfinMusicQuerySchema = z.object({
   mode: z.enum(["recent", "tracks", "albums", "album-tracks"]).default("recent"),
   albumId: z.string().trim().max(128).optional(),
+  genre: z.string().trim().max(128).optional(),
+  year: z.coerce.number().int().min(1800).max(2100).optional(),
   search: z.string().trim().max(120).default(""),
   startIndex: z.coerce.number().int().min(0).max(100_000).default(0),
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -210,6 +212,13 @@ export const jellyfinMusicApiResponseSchema = z.object({
 }).strict()
 
 export type JellyfinMusicApiResponse = z.infer<typeof jellyfinMusicApiResponseSchema>
+
+export const jellyfinMusicFiltersApiResponseSchema = z.object({
+  genres: z.array(z.string()).default([]),
+  years: z.array(z.number().int()).default([]),
+}).strict()
+
+export type JellyfinMusicFiltersApiResponse = z.infer<typeof jellyfinMusicFiltersApiResponseSchema>
 
 export const financeAuthUserSchema = z.object({
   id: z.string(),

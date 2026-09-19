@@ -71,6 +71,10 @@ export function JellyfinMusicPanel() {
   const [searchTerm, setSearchTerm] = useState("")
   const [catalogPage, setCatalogPage] = useState(0)
   const [selectedAlbum, setSelectedAlbum] = useState<JellyfinAlbum | null>(null)
+  const [selectedGenre, setSelectedGenre] = useState<string>("")
+  const [selectedYear, setSelectedYear] = useState<string>("")
+  const [availableGenres, setAvailableGenres] = useState<string[]>([])
+  const [availableYears, setAvailableYears] = useState<number[]>([])
 
   // Player state
   const [queue, setQueue] = useState<JellyfinTrack[]>([])
@@ -108,6 +112,22 @@ export function JellyfinMusicPanel() {
     return () => window.removeEventListener(JELLYFIN_AUTH_CHANGED_EVENT, refreshStatus)
   }, [refreshStatus])
 
+  // Load available genres and years filters
+  useEffect(() => {
+    if (!status.connected) return
+    async function loadFilters() {
+      try {
+        const res = await fetch("/api/jellyfin/music/filters")
+        if (res.ok) {
+          const data = (await res.json()) as { genres?: string[]; years?: number[] }
+          if (Array.isArray(data.genres)) setAvailableGenres(data.genres)
+          if (Array.isArray(data.years)) setAvailableYears(data.years)
+        }
+      } catch {}
+    }
+    void loadFilters()
+  }, [status.connected])
+
   // Dock data source for initial music catalog
   const fetchMusicCatalog = useCallback(async () => {
     const query = new URLSearchParams({
@@ -117,6 +137,8 @@ export function JellyfinMusicPanel() {
       limit: String(PAGE_SIZE),
     })
     if (selectedAlbum) query.set("albumId", selectedAlbum.id)
+    if (selectedGenre) query.set("genre", selectedGenre)
+    if (selectedYear) query.set("year", selectedYear)
 
     const response = await fetch(`/api/jellyfin/music?${query}`)
     if (!response.ok) {
@@ -127,13 +149,35 @@ export function JellyfinMusicPanel() {
       throw new Error("Resposta inválida do Jellyfin")
     }
     return parsed.data
-  }, [catalogPage, catalogTab, searchTerm, selectedAlbum])
+  }, [catalogPage, catalogTab, searchTerm, selectedAlbum, selectedGenre, selectedYear])
 
   const musicSource = useDockDataSource<JellyfinMusicApiResponse>("jellyfin-music", fetchMusicCatalog, {
     panelId: "jellyfin-music",
     schema: jellyfinMusicApiResponseSchema,
     activeOnly: false,
   })
+
+  const displayGenres = useMemo(() => {
+    const set = new Set<string>(availableGenres)
+    if (musicSource.data?.tracks) {
+      for (const t of musicSource.data.tracks) {
+        for (const g of t.genres) {
+          if (g.trim()) set.add(g.trim())
+        }
+      }
+    }
+    return Array.from(set).sort()
+  }, [availableGenres, musicSource.data?.tracks])
+
+  const displayYears = useMemo(() => {
+    const set = new Set<number>(availableYears)
+    if (musicSource.data?.albums) {
+      for (const a of musicSource.data.albums) {
+        if (a.year) set.add(a.year)
+      }
+    }
+    return Array.from(set).sort((a, b) => b - a)
+  }, [availableYears, musicSource.data?.albums])
 
   // Auto-fill initial queue with tracks if queue is empty
   useEffect(() => {
@@ -408,45 +452,96 @@ export function JellyfinMusicPanel() {
 
           {/* Row 2: Tabs (Recentes, Músicas, Álbuns) and Pagination Controls */}
           <div className="flex shrink-0 items-center justify-between gap-2">
-            {/* Tabs */}
+            {/* Tabs & Filters */}
             {!selectedAlbum ? (
-              <div className="flex items-center gap-1 rounded-lg bg-secondary/50 p-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={catalogTab === "recent" ? "secondary" : "ghost"}
-                  onClick={() => { setCatalogTab("recent"); setCatalogPage(0) }}
-                  className={cn(
-                    "h-7 px-3 text-[clamp(0.62rem,1.45vw,0.75rem)] font-medium transition active:scale-[0.96]",
-                    catalogTab === "recent" ? "bg-accent text-accent-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Recentes
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={catalogTab === "tracks" ? "secondary" : "ghost"}
-                  onClick={() => { setCatalogTab("tracks"); setCatalogPage(0) }}
-                  className={cn(
-                    "h-7 px-3 text-[clamp(0.62rem,1.45vw,0.75rem)] font-medium transition active:scale-[0.96]",
-                    catalogTab === "tracks" ? "bg-accent text-accent-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Músicas
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={catalogTab === "albums" ? "secondary" : "ghost"}
-                  onClick={() => { setCatalogTab("albums"); setCatalogPage(0) }}
-                  className={cn(
-                    "h-7 px-3 text-[clamp(0.62rem,1.45vw,0.75rem)] font-medium transition active:scale-[0.96]",
-                    catalogTab === "albums" ? "bg-accent text-accent-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Álbuns
-                </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1 rounded-lg bg-secondary/50 p-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={catalogTab === "recent" ? "secondary" : "ghost"}
+                    onClick={() => { setCatalogTab("recent"); setCatalogPage(0) }}
+                    className={cn(
+                      "h-7 px-3 text-[clamp(0.62rem,1.45vw,0.75rem)] font-medium transition active:scale-[0.96]",
+                      catalogTab === "recent" ? "bg-accent text-accent-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Recentes
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={catalogTab === "tracks" ? "secondary" : "ghost"}
+                    onClick={() => { setCatalogTab("tracks"); setCatalogPage(0) }}
+                    className={cn(
+                      "h-7 px-3 text-[clamp(0.62rem,1.45vw,0.75rem)] font-medium transition active:scale-[0.96]",
+                      catalogTab === "tracks" ? "bg-accent text-accent-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Músicas
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={catalogTab === "albums" ? "secondary" : "ghost"}
+                    onClick={() => { setCatalogTab("albums"); setCatalogPage(0) }}
+                    className={cn(
+                      "h-7 px-3 text-[clamp(0.62rem,1.45vw,0.75rem)] font-medium transition active:scale-[0.96]",
+                      catalogTab === "albums" ? "bg-accent text-accent-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Álbuns
+                  </Button>
+                </div>
+
+                {/* Genre Filter */}
+                {displayGenres.length > 0 && (
+                  <select
+                    value={selectedGenre}
+                    onChange={(e) => { setSelectedGenre(e.target.value); setCatalogPage(0) }}
+                    className={cn(
+                      "h-7 rounded-lg border px-2 text-[clamp(0.58rem,1.35vw,0.7rem)] text-foreground outline-none focus:border-ring cursor-pointer",
+                      selectedGenre ? "border-accent bg-accent/20 font-medium" : "border-border/50 bg-secondary/60"
+                    )}
+                    aria-label="Filtrar por gênero"
+                  >
+                    <option value="" className="bg-background text-foreground">Gênero: Todos</option>
+                    {displayGenres.map((g) => (
+                      <option key={g} value={g} className="bg-background text-foreground">{g}</option>
+                    ))}
+                  </select>
+                )}
+
+                {/* Year Filter */}
+                {displayYears.length > 0 && (
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => { setSelectedYear(e.target.value); setCatalogPage(0) }}
+                    className={cn(
+                      "h-7 rounded-lg border px-2 text-[clamp(0.58rem,1.35vw,0.7rem)] text-foreground outline-none focus:border-ring cursor-pointer",
+                      selectedYear ? "border-accent bg-accent/20 font-medium" : "border-border/50 bg-secondary/60"
+                    )}
+                    aria-label="Filtrar por ano"
+                  >
+                    <option value="" className="bg-background text-foreground">Ano: Todos</option>
+                    {displayYears.map((y) => (
+                      <option key={y} value={String(y)} className="bg-background text-foreground">{y}</option>
+                    ))}
+                  </select>
+                )}
+
+                {/* Clear filters button */}
+                {(selectedGenre || selectedYear) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => { setSelectedGenre(""); setSelectedYear(""); setCatalogPage(0) }}
+                    className="h-7 px-2 text-[clamp(0.56rem,1.3vw,0.68rem)] text-muted-foreground hover:text-foreground"
+                  >
+                    Limpar
+                  </Button>
+                )}
               </div>
             ) : (
               <span className="text-[clamp(0.62rem,1.4vw,0.75rem)] text-muted-foreground">

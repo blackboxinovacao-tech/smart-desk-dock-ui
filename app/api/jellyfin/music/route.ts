@@ -13,6 +13,8 @@ export async function GET(request: Request) {
   const parsed = jellyfinMusicQuerySchema.safeParse({
     mode: url.searchParams.get("mode") ?? undefined,
     albumId: url.searchParams.get("albumId") ?? undefined,
+    genre: url.searchParams.get("genre") ?? undefined,
+    year: url.searchParams.get("year") ?? undefined,
     search: url.searchParams.get("search") ?? undefined,
     startIndex: url.searchParams.get("startIndex") ?? undefined,
     limit: url.searchParams.get("limit") ?? undefined,
