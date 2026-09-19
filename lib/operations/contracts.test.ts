@@ -6,6 +6,7 @@ import {
   jellyfinLoginInputSchema,
   jellyfinMovieSchema,
   jellyfinMoviesQuerySchema,
+  jellyfinMovieFiltersApiResponseSchema,
   jellyfinTrackSchema,
   jellyfinAlbumSchema,
   jellyfinMusicQuerySchema,
@@ -36,11 +37,14 @@ describe("operation input contracts", () => {
       password: "secret",
     }).success).toBe(true)
     expect(jellyfinLoginInputSchema.safeParse({ url: "", username: "dock", password: "" }).success).toBe(false)
-    expect(jellyfinMoviesQuerySchema.parse({ mode: "resume", startIndex: "5", limit: "5" })).toMatchObject({
+    expect(jellyfinMoviesQuerySchema.parse({ mode: "resume", startIndex: "5", limit: "5", genre: "Action", year: "2023" })).toMatchObject({
       mode: "resume",
       startIndex: 5,
       limit: 5,
+      genre: "Action",
+      year: 2023,
     })
+    expect(jellyfinMovieFiltersApiResponseSchema.safeParse({ genres: ["Action"], years: [2023] }).success).toBe(true)
   })
 
   it("accepts Jellyfin 12 hexadecimal item ids", () => {

@@ -3,6 +3,7 @@ import {
   authenticateJellyfin,
   fetchJellyfinAudio,
   fetchJellyfinMovies,
+  fetchJellyfinMovieFilters,
   fetchJellyfinMusic,
   fetchJellyfinMusicFilters,
   fetchJellyfinVideo,
@@ -100,6 +101,47 @@ describe("Jellyfin gateway", () => {
     const upstreamUrl = String(fetchMock.mock.calls[0]?.[0])
     expect(upstreamUrl).toContain("includeItemTypes=Movie")
     expect(upstreamUrl).not.toContain("private-token")
+
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+      Items: [],
+      TotalRecordCount: 0,
+      StartIndex: 0,
+    }), { status: 200, headers: { "Content-Type": "application/json" } }))
+
+    await fetchJellyfinMovies(connection, { mode: "az", search: "", startIndex: 0, limit: 5, genre: "Action", year: 2024 })
+    const upstreamUrlWithFilters = String(fetchMock.mock.calls[1]?.[0])
+    expect(upstreamUrlWithFilters).toContain("genres=Action")
+    expect(upstreamUrlWithFilters).toContain("years=2024")
+  })
+
+  it("fetches available movie genres and years from Jellyfin", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        Items: [{ Name: "Action" }, { Name: "Comedy" }, { Name: "Drama" }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        Items: [{ Name: "2024" }, { Name: "2023" }, { Name: "2020" }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+
+    const filters = await fetchJellyfinMovieFilters(connection)
+
+    expect(filters.genres).toEqual(["Action", "Comedy", "Drama"])
+    expect(filters.years).toEqual([2024, 2023, 2020])
+
+    const firstUrl = String(fetchMock.mock.calls[0]?.[0])
+    const secondUrl = String(fetchMock.mock.calls[1]?.[0])
+    expect(firstUrl).toContain("/Genres")
+    expect(firstUrl).toContain("includeItemTypes=Movie")
+    expect(secondUrl).toContain("/Years")
+    expect(secondUrl).toContain("includeItemTypes=Movie")
   })
 
   it("proxies byte ranges without adding the token to the stream URL", async () => {

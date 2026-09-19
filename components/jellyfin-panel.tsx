@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import Image from "next/image"
 import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Clock3, Play, Search, Star, X } from "lucide-react"
@@ -249,6 +249,10 @@ export function JellyfinPanel() {
   const [startIndex, setStartIndex] = useState(0)
   const [selectedMovie, setSelectedMovie] = useState<JellyfinMovie | null>(null)
   const [playingMovie, setPlayingMovie] = useState<JellyfinMovie | null>(null)
+  const [selectedGenre, setSelectedGenre] = useState<string>("")
+  const [selectedYear, setSelectedYear] = useState<string>("")
+  const [availableGenres, setAvailableGenres] = useState<string[]>([])
+  const [availableYears, setAvailableYears] = useState<number[]>([])
 
   const loadStatus = useCallback(async () => {
     try {
@@ -269,6 +273,21 @@ export function JellyfinPanel() {
     window.addEventListener(JELLYFIN_AUTH_CHANGED_EVENT, handleAuthChanged)
     return () => window.removeEventListener(JELLYFIN_AUTH_CHANGED_EVENT, handleAuthChanged)
   }, [activePanelId, loadStatus])
+
+  useEffect(() => {
+    if (!status.connected) return
+    async function loadFilters() {
+      try {
+        const res = await fetch("/api/jellyfin/movies/filters")
+        if (res.ok) {
+          const data = (await res.json()) as { genres?: string[]; years?: number[] }
+          if (Array.isArray(data.genres)) setAvailableGenres(data.genres)
+          if (Array.isArray(data.years)) setAvailableYears(data.years)
+        }
+      } catch {}
+    }
+    void loadFilters()
+  }, [status.connected])
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -294,19 +313,43 @@ export function JellyfinPanel() {
       return { connected: false, mode, startIndex: 0, totalCount: 0, items: [] }
     }
     const query = new URLSearchParams({ mode, search, startIndex: String(startIndex), limit: String(PAGE_SIZE) })
+    if (selectedGenre) query.set("genre", selectedGenre)
+    if (selectedYear) query.set("year", selectedYear)
     const response = await fetch(`/api/jellyfin/movies?${query}`)
     if (response.status === 401) throw new DockDataSourceError("UNAUTHORIZED")
     if (!response.ok) throw new DockDataSourceError("UPSTREAM_UNAVAILABLE")
     const parsed = jellyfinMoviesApiResponseSchema.safeParse(await response.json())
     if (!parsed.success) throw new DockDataSourceError("INVALID_RESPONSE")
     return parsed.data
-  }, [mode, search, startIndex, status.connected])
+  }, [mode, search, selectedGenre, selectedYear, startIndex, status.connected])
 
   const moviesSource = useDockDataSource("jellyfin", fetchMovies, {
     panelId: "jellyfin",
     schema: jellyfinMoviesApiResponseSchema,
   })
   const catalog = moviesSource.data
+
+  const displayGenres = useMemo(() => {
+    const set = new Set<string>(availableGenres)
+    if (catalog?.items) {
+      for (const m of catalog.items) {
+        for (const g of m.genres) {
+          if (g.trim()) set.add(g.trim())
+        }
+      }
+    }
+    return Array.from(set).sort()
+  }, [availableGenres, catalog?.items])
+
+  const displayYears = useMemo(() => {
+    const set = new Set<number>(availableYears)
+    if (catalog?.items) {
+      for (const m of catalog.items) {
+        if (m.year) set.add(m.year)
+      }
+    }
+    return Array.from(set).sort((a, b) => b - a)
+  }, [availableYears, catalog?.items])
 
   function changeMode(nextMode: CatalogMode) {
     setMode(nextMode)
@@ -418,24 +461,84 @@ export function JellyfinPanel() {
         </header>
 
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="flex items-center gap-1 rounded-lg bg-secondary/35 p-0.5">
-            {([
-              ["recent", "Recentes"],
-              ["resume", "Continuar"],
-              ["az", "A–Z"],
-            ] as const).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => changeMode(value)}
-                className={`min-h-7 rounded-md px-2.5 text-[clamp(0.56rem,1.35vw,0.68rem)] font-medium transition-[background-color,color,transform] active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring ${mode === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                aria-pressed={mode === value}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1 rounded-lg bg-secondary/35 p-0.5">
+              {([
+                ["recent", "Recentes"],
+                ["resume", "Continuar"],
+                ["az", "A–Z"],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => changeMode(value)}
+                  className={`min-h-7 rounded-md px-2.5 text-[clamp(0.56rem,1.35vw,0.68rem)] font-medium transition-[background-color,color,transform] active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring ${mode === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                  aria-pressed={mode === value}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Genre Filter */}
+            {displayGenres.length > 0 && (
+              <select
+                value={selectedGenre}
+                onChange={(e) => {
+                  setSelectedGenre(e.target.value)
+                  setStartIndex(0)
+                }}
+                className={cn(
+                  "h-7 max-w-[8.5rem] truncate rounded-lg border px-2 text-[clamp(0.56rem,1.3vw,0.68rem)] text-foreground outline-none focus:border-ring cursor-pointer",
+                  selectedGenre ? "border-accent bg-accent/20 font-medium" : "border-border/50 bg-secondary/60"
+                )}
+                aria-label="Filtrar por gênero"
               >
-                {label}
+                <option value="" className="bg-background text-foreground">Gênero: Todos</option>
+                {displayGenres.map((g) => (
+                  <option key={g} value={g} className="bg-background text-foreground">{g}</option>
+                ))}
+              </select>
+            )}
+
+            {/* Year Filter */}
+            {displayYears.length > 0 && (
+              <select
+                value={selectedYear}
+                onChange={(e) => {
+                  setSelectedYear(e.target.value)
+                  setStartIndex(0)
+                }}
+                className={cn(
+                  "h-7 rounded-lg border px-2 text-[clamp(0.56rem,1.3vw,0.68rem)] text-foreground outline-none focus:border-ring cursor-pointer",
+                  selectedYear ? "border-accent bg-accent/20 font-medium" : "border-border/50 bg-secondary/60"
+                )}
+                aria-label="Filtrar por ano"
+              >
+                <option value="" className="bg-background text-foreground">Ano: Todos</option>
+                {displayYears.map((y) => (
+                  <option key={y} value={String(y)} className="bg-background text-foreground">{y}</option>
+                ))}
+              </select>
+            )}
+
+            {/* Clear filters button */}
+            {(selectedGenre || selectedYear) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedGenre("")
+                  setSelectedYear("")
+                  setStartIndex(0)
+                }}
+                className="h-7 px-2 text-[clamp(0.54rem,1.25vw,0.66rem)] text-muted-foreground hover:text-foreground transition active:scale-[0.96] cursor-pointer"
+              >
+                Limpar
               </button>
-            ))}
+            )}
           </div>
-          <div className="flex items-center gap-1">
+
+          <div className="flex shrink-0 items-center gap-1 ml-auto">
             <span className="mr-1 font-mono text-[clamp(0.5rem,1.2vw,0.62rem)] tabular-nums text-muted-foreground">
               {catalog?.totalCount ?? 0} filmes
             </span>

@@ -124,10 +124,21 @@ export type JellyfinIntegrationStatus = z.infer<typeof jellyfinIntegrationStatus
 
 export const jellyfinMoviesQuerySchema = z.object({
   mode: z.enum(["recent", "resume", "az"]).default("recent"),
+  genre: z.string().trim().max(128).optional(),
+  year: z.coerce.number().int().min(1800).max(2100).optional(),
   search: z.string().trim().max(120).default(""),
   startIndex: z.coerce.number().int().min(0).max(100_000).default(0),
   limit: z.coerce.number().int().min(1).max(20).default(5),
 }).strict()
+
+export type JellyfinMoviesQuery = z.infer<typeof jellyfinMoviesQuerySchema>
+
+export const jellyfinMovieFiltersApiResponseSchema = z.object({
+  genres: z.array(z.string()).default([]),
+  years: z.array(z.number().int()).default([]),
+}).strict()
+
+export type JellyfinMovieFiltersApiResponse = z.infer<typeof jellyfinMovieFiltersApiResponseSchema>
 
 export const jellyfinMovieSchema = z.object({
   id: z.string().min(1),

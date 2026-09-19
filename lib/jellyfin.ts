@@ -5,6 +5,7 @@ import {
   jellyfinMoviesApiResponseSchema,
   jellyfinMusicApiResponseSchema,
   type JellyfinMovie,
+  type JellyfinMoviesQuery,
   type JellyfinMusicQuery,
   type JellyfinTrack,
   type JellyfinAlbum,
@@ -219,7 +220,7 @@ export async function getJellyfinConnection(focusDockUserId: string): Promise<Je
 
 export async function fetchJellyfinMovies(
   connection: JellyfinConnection,
-  options: { mode: "recent" | "resume" | "az"; search: string; startIndex: number; limit: number },
+  options: JellyfinMoviesQuery,
 ) {
   const query = new URLSearchParams({
     userId: connection.jellyfinUserId,
@@ -236,6 +237,8 @@ export async function fetchJellyfinMovies(
   })
   if (options.mode === "resume") query.set("filters", "IsResumable")
   if (options.search) query.set("searchTerm", options.search)
+  if (options.genre) query.set("genres", options.genre)
+  if (options.year) query.set("years", String(options.year))
 
   const response = await jellyfinFetch(connection.url, `/Items?${query}`, connection.deviceId, connection.accessToken)
   if (!response.ok) throw jellyfinFailure(response.status, "Consulta de filmes do Jellyfin")
@@ -412,6 +415,44 @@ export async function fetchJellyfinMusicFilters(connection: JellyfinConnection) 
     jellyfinFetch(
       connection.url,
       `/Years?userId=${encodeURIComponent(connection.jellyfinUserId)}&includeItemTypes=Audio,MusicAlbum&sortBy=SortName&sortOrder=Descending`,
+      connection.deviceId,
+      connection.accessToken,
+    ).catch(() => null),
+  ])
+
+  let genres: string[] = []
+  if (genresRes?.ok) {
+    const data = (await genresRes.json().catch(() => null)) as { Items?: Array<{ Name?: string }> } | null
+    if (Array.isArray(data?.Items)) {
+      genres = data.Items.map((g) => g.Name?.trim() || "").filter(Boolean)
+    }
+  }
+
+  let years: number[] = []
+  if (yearsRes?.ok) {
+    const data = (await yearsRes.json().catch(() => null)) as { Items?: Array<{ Name?: string }> } | null
+    if (Array.isArray(data?.Items)) {
+      years = data.Items
+        .map((y) => parseInt(y.Name?.trim() || "", 10))
+        .filter((y) => !isNaN(y) && y >= 1800 && y <= 2100)
+        .sort((a, b) => b - a)
+    }
+  }
+
+  return { genres, years }
+}
+
+export async function fetchJellyfinMovieFilters(connection: JellyfinConnection) {
+  const [genresRes, yearsRes] = await Promise.all([
+    jellyfinFetch(
+      connection.url,
+      `/Genres?userId=${encodeURIComponent(connection.jellyfinUserId)}&includeItemTypes=Movie&sortBy=SortName&sortOrder=Ascending`,
+      connection.deviceId,
+      connection.accessToken,
+    ).catch(() => null),
+    jellyfinFetch(
+      connection.url,
+      `/Years?userId=${encodeURIComponent(connection.jellyfinUserId)}&includeItemTypes=Movie&sortBy=SortName&sortOrder=Descending`,
       connection.deviceId,
       connection.accessToken,
     ).catch(() => null),
