@@ -1,10 +1,12 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import Image from "next/image"
-import { ChevronLeft, ChevronRight, Clapperboard, Clock3, Play, Search, Star, X } from "lucide-react"
+import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Clock3, Play, Search, Star, X } from "lucide-react"
 import { DockDataSourceError, useDockDataSource, useDockRuntime } from "@/components/dock-runtime-provider"
 import { JELLYFIN_AUTH_CHANGED_EVENT } from "@/lib/jellyfin-auth"
+import { cn } from "@/lib/utils"
 import {
   jellyfinIntegrationStatusSchema,
   jellyfinMoviesApiResponseSchema,
@@ -51,6 +53,35 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
   const lastProgressAtRef = useRef(0)
   const stoppedRef = useRef(false)
   const [error, setError] = useState<string | null>(null)
+  const [showControls, setShowControls] = useState(true)
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current)
+      hideTimerRef.current = null
+    }
+  }, [])
+
+  const startHideTimer = useCallback(() => {
+    clearHideTimer()
+    hideTimerRef.current = setTimeout(() => {
+      const video = videoRef.current
+      if (video && !video.paused) {
+        setShowControls(false)
+      }
+    }, 3000)
+  }, [clearHideTimer])
+
+  const handleActivity = useCallback(() => {
+    setShowControls(true)
+    startHideTimer()
+  }, [startHideTimer])
+
+  useEffect(() => {
+    startHideTimer()
+    return () => clearHideTimer()
+  }, [clearHideTimer, startHideTimer])
 
   const report = useCallback((event: "start" | "progress" | "stop", video: HTMLVideoElement | null) => {
     void fetch("/api/jellyfin/playback", {
@@ -73,7 +104,23 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
     report("stop", videoRef.current)
   }, [report])
 
+  const closePlayer = useCallback(() => {
+    stop()
+    onClose()
+  }, [onClose, stop])
+
   useEffect(() => () => stop(), [stop])
+
+  // Escape key listener to exit player
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closePlayer()
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [closePlayer])
 
   useEffect(() => {
     if (isActive) return
@@ -116,13 +163,19 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
     report("progress", videoRef.current)
   }
 
-  function closePlayer() {
-    stop()
-    onClose()
-  }
-
   return (
-    <section aria-label={`Reproduzindo ${movie.name}`} className="relative flex size-full min-h-0 items-center justify-center overflow-hidden bg-black">
+    <section
+      aria-label={`Reproduzindo ${movie.name}`}
+      onMouseMove={handleActivity}
+      onTouchStart={handleActivity}
+      onClick={handleActivity}
+      onKeyDown={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+      className={cn(
+        "fixed inset-0 z-[60] flex size-full items-center justify-center overflow-hidden bg-black select-none pointer-events-auto",
+        !showControls && "cursor-none"
+      )}
+    >
       <video
         ref={videoRef}
         src={`/api/jellyfin/stream/${movie.id}`}
@@ -134,22 +187,51 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
         controlsList="nodownload"
         className="size-full object-contain"
         onLoadedMetadata={handleLoadedMetadata}
-        onPlaying={() => report("start", videoRef.current)}
-        onPause={() => report("progress", videoRef.current)}
+        onPlaying={() => {
+          report("start", videoRef.current)
+          startHideTimer()
+        }}
+        onPause={() => {
+          report("progress", videoRef.current)
+          setShowControls(true)
+          clearHideTimer()
+        }}
         onTimeUpdate={handleTimeUpdate}
         onEnded={() => { stop(); onClose() }}
         onError={() => setError("O formato não pôde ser reproduzido neste navegador.")}
       />
-      <button
-        type="button"
-        onClick={closePlayer}
-        className="absolute right-2 top-2 flex size-9 items-center justify-center rounded-full border border-white/25 bg-black/75 text-white transition-transform active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-white"
-        aria-label="Fechar player"
+
+      {/* Top Floating Controls Overlay */}
+      <div
+        className={cn(
+          "absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-gradient-to-b from-black/85 via-black/40 to-transparent p-[clamp(0.75rem,2vw,1.25rem)] transition-opacity duration-300",
+          showControls ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        )}
       >
-        <X className="size-4" />
-      </button>
+        <button
+          type="button"
+          onClick={closePlayer}
+          className="flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3.5 py-1.5 text-white backdrop-blur-md transition-[background-color,transform] duration-150 hover:bg-black/90 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+          aria-label="Voltar ao catálogo de filmes"
+        >
+          <ArrowLeft className="size-4" />
+          <span className="text-[clamp(0.68rem,1.5vw,0.82rem)] font-medium truncate max-w-[min(20rem,50vw)]">
+            {movie.name}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={closePlayer}
+          className="flex size-9 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur-md transition-[background-color,transform] duration-150 hover:bg-black/90 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+          aria-label="Fechar player"
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+
       {error && (
-        <div role="alert" className="absolute inset-x-3 bottom-12 rounded-lg border border-destructive/50 bg-black/90 px-3 py-2 text-center text-[clamp(0.62rem,1.5vw,0.76rem)] text-white">
+        <div role="alert" className="absolute inset-x-3 bottom-16 z-20 rounded-lg border border-destructive/50 bg-black/90 px-3 py-2 text-center text-[clamp(0.62rem,1.5vw,0.76rem)] text-white">
           {error}
         </div>
       )}
@@ -222,7 +304,17 @@ export function JellyfinPanel() {
   }
 
   if (playingMovie) {
-    return <JellyfinPlayer movie={playingMovie} isActive={activePanelId === "jellyfin"} onClose={() => setPlayingMovie(null)} />
+    const player = (
+      <JellyfinPlayer
+        movie={playingMovie}
+        isActive={activePanelId === "jellyfin"}
+        onClose={() => setPlayingMovie(null)}
+      />
+    )
+    if (typeof document !== "undefined") {
+      return createPortal(player, document.body)
+    }
+    return player
   }
 
   if (!statusReady) return null
