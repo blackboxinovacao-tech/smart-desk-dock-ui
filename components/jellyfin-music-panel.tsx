@@ -41,6 +41,7 @@ type CatalogTab = "recent" | "tracks" | "albums"
 type RepeatMode = "off" | "all" | "one"
 
 const PAGE_SIZE = 8
+const ALBUM_PAGE_SIZE = 50
 const EMPTY_STATUS: JellyfinIntegrationStatus = {
   connected: false,
   url: null,
@@ -68,6 +69,7 @@ export function JellyfinMusicPanel() {
   const [status, setStatus] = useState<JellyfinIntegrationStatus>(EMPTY_STATUS)
   const [viewMode, setViewMode] = useState<ViewMode>("player")
   const [catalogTab, setCatalogTab] = useState<CatalogTab>("recent")
+  const [catalogOrigin, setCatalogOrigin] = useState<"player" | "catalog">("player")
   const [searchTerm, setSearchTerm] = useState("")
   const [catalogPage, setCatalogPage] = useState(0)
   const [selectedAlbum, setSelectedAlbum] = useState<JellyfinAlbum | null>(null)
@@ -130,15 +132,16 @@ export function JellyfinMusicPanel() {
 
   // Dock data source for initial music catalog
   const fetchMusicCatalog = useCallback(async () => {
+    const limit = selectedAlbum ? ALBUM_PAGE_SIZE : PAGE_SIZE
     const query = new URLSearchParams({
       mode: selectedAlbum ? "album-tracks" : catalogTab,
       search: searchTerm.trim(),
-      startIndex: String(catalogPage * PAGE_SIZE),
-      limit: String(PAGE_SIZE),
+      startIndex: String(catalogPage * limit),
+      limit: String(limit),
     })
     if (selectedAlbum) query.set("albumId", selectedAlbum.id)
-    if (selectedGenre) query.set("genre", selectedGenre)
-    if (selectedYear) query.set("year", selectedYear)
+    if (!selectedAlbum && selectedGenre) query.set("genre", selectedGenre)
+    if (!selectedAlbum && selectedYear) query.set("year", selectedYear)
 
     const response = await fetch(`/api/jellyfin/music?${query}`)
     if (!response.ok) {
@@ -366,8 +369,27 @@ export function JellyfinMusicPanel() {
     }
   }, [isMuted, volume])
 
-  // Handle Album Selection
+  // Handle Album Selection & Opening
+  const handleOpenAlbum = useCallback((track?: JellyfinTrack | null, from: "player" | "catalog" = "player") => {
+    const target = track ?? currentTrack
+    if (!target) return
+
+    setCatalogOrigin(from)
+    setSelectedAlbum({
+      id: target.albumId || target.id,
+      name: target.album || target.name,
+      artistName: target.artistName,
+      imageUrl: target.imageUrl,
+      year: null,
+      songCount: null,
+    })
+    setSearchTerm("")
+    setCatalogPage(0)
+    setViewMode("catalog")
+  }, [currentTrack])
+
   const handleSelectAlbum = useCallback((album: JellyfinAlbum) => {
+    setCatalogOrigin("catalog")
     setSelectedAlbum(album)
     setCatalogTab("tracks")
     setCatalogPage(0)
@@ -423,7 +445,11 @@ export function JellyfinMusicPanel() {
                 onClick={() => {
                   if (selectedAlbum) {
                     setSelectedAlbum(null)
-                    setCatalogTab("albums")
+                    if (catalogOrigin === "player") {
+                      setViewMode("player")
+                    } else {
+                      setCatalogTab("albums")
+                    }
                   } else {
                     setViewMode("player")
                   }
@@ -431,10 +457,31 @@ export function JellyfinMusicPanel() {
                 className="h-7 gap-1 rounded-lg border-border/50 bg-secondary/40 px-2.5 text-[clamp(0.62rem,1.4vw,0.75rem)] font-medium transition active:scale-[0.96]"
               >
                 <ArrowLeft className="size-3.5" />
-                <span className="truncate max-w-[12rem]">{selectedAlbum ? selectedAlbum.name : "Voltar ao Player"}</span>
+                <span>
+                  {selectedAlbum
+                    ? catalogOrigin === "player"
+                      ? "Voltar ao Player"
+                      : "Voltar aos Álbuns"
+                    : "Voltar ao Player"}
+                </span>
               </Button>
-              <span className="hidden sm:inline font-semibold text-[clamp(0.7rem,1.7vw,0.85rem)] text-foreground">
-                {selectedAlbum ? "Faixas do Álbum" : "Biblioteca de Músicas"}
+              {selectedAlbum && catalogOrigin === "player" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setSelectedAlbum(null)
+                    setCatalogTab("albums")
+                    setCatalogOrigin("catalog")
+                  }}
+                  className="h-7 px-2 text-[clamp(0.62rem,1.4vw,0.75rem)] text-muted-foreground hover:text-foreground"
+                >
+                  Biblioteca
+                </Button>
+              )}
+              <span className="hidden sm:inline font-semibold text-[clamp(0.7rem,1.7vw,0.85rem)] text-foreground truncate max-w-[14rem]">
+                {selectedAlbum ? `Álbum: ${selectedAlbum.name}` : "Biblioteca de Músicas"}
               </span>
             </div>
 
@@ -444,7 +491,7 @@ export function JellyfinMusicPanel() {
               <Input
                 value={searchTerm}
                 onChange={(e) => { setSearchTerm(e.target.value); setCatalogPage(0) }}
-                placeholder="Buscar música ou álbum..."
+                placeholder={selectedAlbum ? "Buscar na lista do álbum..." : "Buscar música ou álbum..."}
                 className="h-7 w-[clamp(8rem,22vw,14rem)] pl-7 pr-2 text-[clamp(0.62rem,1.4vw,0.75rem)]"
               />
             </div>
@@ -544,15 +591,43 @@ export function JellyfinMusicPanel() {
                 )}
               </div>
             ) : (
-              <span className="text-[clamp(0.62rem,1.4vw,0.75rem)] text-muted-foreground">
-                {musicSource.data?.totalCount ?? 0} faixas no álbum
-              </span>
+              <div className="flex min-w-0 items-center gap-2">
+                {selectedAlbum.imageUrl && (
+                  <div className="relative size-7 shrink-0 overflow-hidden rounded border border-border/40 bg-secondary">
+                    <Image src={selectedAlbum.imageUrl} alt="" fill unoptimized className="object-cover" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <span className="truncate block text-[clamp(0.68rem,1.5vw,0.82rem)] font-semibold text-foreground leading-tight">
+                    {selectedAlbum.name}
+                  </span>
+                  <span className="truncate block text-[clamp(0.55rem,1.3vw,0.66rem)] text-muted-foreground leading-tight mt-0.5">
+                    {selectedAlbum.artistName ?? "Artista Desconhecido"} · {musicSource.data?.totalCount ?? 0} {musicSource.data?.totalCount === 1 ? "faixa" : "faixas"}
+                  </span>
+                </div>
+                {musicSource.data?.tracks && musicSource.data.tracks.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      playTrackAtIndex(0, musicSource.data?.tracks)
+                      setViewMode("player")
+                    }}
+                    className="ml-2 h-7 gap-1 rounded-md bg-foreground px-2.5 text-[clamp(0.6rem,1.35vw,0.72rem)] font-medium text-background transition active:scale-[0.96] hover:bg-foreground/90"
+                  >
+                    <Play className="size-3 fill-current" />
+                    <span>Tocar Álbum</span>
+                  </Button>
+                )}
+              </div>
             )}
 
             {/* Pagination & Count */}
-            <div className="flex items-center gap-1.5 ml-auto">
+            <div className="flex items-center gap-1.5 ml-auto shrink-0">
               <span className="font-mono text-[clamp(0.55rem,1.2vw,0.66rem)] tabular-nums text-muted-foreground">
-                {musicSource.data && musicSource.data.totalCount > 0 ? `${Math.min((catalogPage + 1) * PAGE_SIZE, musicSource.data.totalCount)} de ${musicSource.data.totalCount}` : ""}
+                {musicSource.data && musicSource.data.totalCount > 0
+                  ? `${Math.min((catalogPage + 1) * (selectedAlbum ? ALBUM_PAGE_SIZE : PAGE_SIZE), musicSource.data.totalCount)} de ${musicSource.data.totalCount}`
+                  : ""}
               </span>
               <Button
                 type="button"
@@ -569,7 +644,7 @@ export function JellyfinMusicPanel() {
                 type="button"
                 size="icon-sm"
                 variant="outline"
-                disabled={!musicSource.data || (catalogPage + 1) * PAGE_SIZE >= musicSource.data.totalCount}
+                disabled={!musicSource.data || (catalogPage + 1) * (selectedAlbum ? ALBUM_PAGE_SIZE : PAGE_SIZE) >= musicSource.data.totalCount}
                 onClick={() => setCatalogPage((p) => p + 1)}
                 className="size-7 rounded-md border-border/50 bg-secondary/30 transition active:scale-[0.96]"
                 aria-label="Próxima página"
@@ -613,21 +688,33 @@ export function JellyfinMusicPanel() {
                 {musicSource.data?.tracks.map((track, idx) => {
                   const isCurrent = currentTrack?.id === track.id
                   return (
-                    <button
+                    <div
                       key={track.id}
-                      type="button"
-                      onClick={() => {
-                        playTrackAtIndex(idx, musicSource.data?.tracks)
-                        setViewMode("player")
-                      }}
                       className={cn(
-                        "flex items-center gap-2 rounded-lg border p-1.5 text-left transition active:scale-[0.98]",
+                        "group/row flex items-center gap-2 rounded-lg border p-1.5 text-left transition",
                         isCurrent
                           ? "border-accent bg-secondary/60 text-foreground"
                           : "border-border/40 bg-secondary/20 hover:bg-secondary/40"
                       )}
                     >
-                      <div className="relative size-10 shrink-0 overflow-hidden rounded bg-secondary">
+                      {/* Album art thumbnail: if not in selectedAlbum view, click it to open the album */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (!selectedAlbum) {
+                            handleOpenAlbum(track, "catalog")
+                          } else {
+                            playTrackAtIndex(idx, musicSource.data?.tracks)
+                            setViewMode("player")
+                          }
+                        }}
+                        title={!selectedAlbum && track.album ? `Ver faixas do álbum "${track.album}"` : `Tocar ${track.name}`}
+                        className={cn(
+                          "group/thumb relative size-10 shrink-0 overflow-hidden rounded bg-secondary transition",
+                          !selectedAlbum ? "cursor-pointer hover:ring-2 hover:ring-accent/70" : "cursor-pointer"
+                        )}
+                      >
                         {track.imageUrl ? (
                           <Image src={track.imageUrl} alt="" fill unoptimized className="object-cover" />
                         ) : (
@@ -635,19 +722,34 @@ export function JellyfinMusicPanel() {
                             <Disc className="size-5 opacity-40" />
                           </div>
                         )}
-                      </div>
-                      <div className="min-w-0 flex-1">
+                        {!selectedAlbum && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover/thumb:opacity-100">
+                            <ListMusic className="size-3.5 text-white" />
+                          </div>
+                        )}
+                      </button>
+
+                      {/* Click track title to play */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTrackAtIndex(idx, musicSource.data?.tracks)
+                          setViewMode("player")
+                        }}
+                        className="min-w-0 flex-1 text-left cursor-pointer transition active:scale-[0.99]"
+                      >
                         <p className={cn("truncate text-[clamp(0.68rem,1.6vw,0.82rem)] font-medium", isCurrent && "text-foreground font-semibold")}>
-                          {track.name}
+                          {track.trackNumber ? `${track.trackNumber}. ` : ""}{track.name}
                         </p>
                         <p className="truncate text-[clamp(0.58rem,1.35vw,0.7rem)] text-muted-foreground">
-                          {track.artistName} {track.album ? `· ${track.album}` : ""}
+                          {track.artistName} {track.album && !selectedAlbum ? `· ${track.album}` : ""}
                         </p>
-                      </div>
-                      <span className="shrink-0 font-mono text-[clamp(0.55rem,1.3vw,0.65rem)] text-muted-foreground tabular-nums">
+                      </button>
+
+                      <span className="shrink-0 font-mono text-[clamp(0.55rem,1.3vw,0.65rem)] text-muted-foreground tabular-nums pr-1">
                         {formatTime(track.durationMs / 1000)}
                       </span>
-                    </button>
+                    </div>
                   )
                 })}
               </div>
@@ -658,26 +760,45 @@ export function JellyfinMusicPanel() {
         /* VIEW: MAIN PLAYER (COCKPIT 2-COLUMN LAYOUT) */
         <div className="flex h-full min-h-0 flex-col justify-between">
           <div className="grid min-h-0 flex-1 grid-cols-[minmax(9rem,0.75fr)_minmax(0,1.35fr)] items-center gap-[clamp(1rem,3vw,2.5rem)]">
-            {/* Left Column: Big Album Art */}
+            {/* Left Column: Big Album Art (Click to list album tracks) */}
             <div className="flex min-h-0 items-center justify-center">
-              <div className="relative aspect-square h-[min(60vh,19rem)] max-h-full max-w-full overflow-hidden rounded-xl border border-border/50 bg-secondary/40 shadow-inner">
+              <button
+                type="button"
+                onClick={() => handleOpenAlbum(currentTrack, "player")}
+                disabled={!currentTrack}
+                title={currentTrack?.album ? `Ver faixas do álbum "${currentTrack.album}"` : "Ver faixas do álbum"}
+                aria-label={currentTrack?.album ? `Ver faixas do álbum ${currentTrack.album}` : "Ver faixas do álbum"}
+                className={cn(
+                  "group relative aspect-square h-[min(60vh,19rem)] max-h-full max-w-full overflow-hidden rounded-xl border border-border/50 bg-secondary/40 shadow-inner text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  currentTrack ? "cursor-pointer hover:border-accent/80 hover:ring-2 hover:ring-accent/30 active:scale-[0.98]" : "cursor-default"
+                )}
+              >
                 {currentTrack?.imageUrl ? (
-                  <Image
-                    src={currentTrack.imageUrl}
-                    alt=""
-                    fill
-                    unoptimized
-                    priority
-                    className="object-cover"
-                    draggable={false}
-                  />
+                  <>
+                    <Image
+                      src={currentTrack.imageUrl}
+                      alt={currentTrack.album ?? currentTrack.name}
+                      fill
+                      unoptimized
+                      priority
+                      className="object-cover transition-transform duration-300 group-hover:scale-105"
+                      draggable={false}
+                    />
+                    {/* Hover indicator overlay */}
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 backdrop-blur-[1px] transition-opacity duration-200 group-hover:opacity-100">
+                      <div className="flex items-center gap-1.5 rounded-full bg-background/90 px-3 py-1.5 text-[clamp(0.62rem,1.4vw,0.75rem)] font-medium text-foreground shadow-md">
+                        <ListMusic className="size-3.5 text-accent" />
+                        <span>Ver álbum</span>
+                      </div>
+                    </div>
+                  </>
                 ) : (
                   <div className="flex size-full flex-col items-center justify-center gap-2 text-muted-foreground">
                     <Disc className="size-16 opacity-30 animate-[spin_10s_linear_infinite]" />
                     <span className="text-[clamp(0.6rem,1.4vw,0.72rem)] opacity-40">Jellyfin Audio</span>
                   </div>
                 )}
-              </div>
+              </button>
             </div>
 
             {/* Right Column: Track Info + Controls */}
@@ -708,9 +829,14 @@ export function JellyfinMusicPanel() {
                   {currentTrack?.artistName ?? "Selecione uma faixa da biblioteca"}
                 </p>
                 {currentTrack?.album && (
-                  <p className="truncate text-[clamp(0.68rem,1.6vw,0.85rem)] text-muted-foreground/70">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAlbum(currentTrack, "player")}
+                    title={`Ver faixas do álbum "${currentTrack.album}"`}
+                    className="mt-0.5 block truncate text-[clamp(0.68rem,1.6vw,0.85rem)] text-muted-foreground/70 hover:text-foreground hover:underline transition text-left cursor-pointer"
+                  >
                     {currentTrack.album}
-                  </p>
+                  </button>
                 )}
               </div>
 

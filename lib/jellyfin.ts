@@ -63,6 +63,7 @@ const upstreamTrackSchema = z.object({
   ArtistItems: z.array(z.object({ Id: z.string().optional(), Name: z.string().optional() }).passthrough()).nullable().optional(),
   Album: z.string().nullable().optional(),
   AlbumId: z.string().nullable().optional(),
+  ParentId: z.string().nullable().optional(),
   AlbumPrimaryImageTag: z.string().nullable().optional(),
   RunTimeTicks: z.number().int().nonnegative().nullable().optional(),
   IndexNumber: z.number().int().nullable().optional(),
@@ -304,26 +305,28 @@ export async function fetchJellyfinMusic(
     query.set("includeItemTypes", "MusicAlbum")
     query.set("sortBy", "SortName")
     query.set("sortOrder", "Ascending")
-  } else if (options.mode === "album-tracks" && options.albumId) {
-    query.set("parentId", options.albumId)
+  } else if (options.mode === "album-tracks") {
+    if (options.albumId) {
+      query.set("parentId", options.albumId)
+    }
     query.set("recursive", "true")
     query.set("includeItemTypes", "Audio")
     query.set("sortBy", "ParentIndexNumber,IndexNumber,SortName")
     query.set("sortOrder", "Ascending")
-    query.set("fields", "Genres,Artists,ArtistItems,AlbumArtist,Album,ParentIndexNumber,IndexNumber,RunTimeTicks")
+    query.set("fields", "Genres,Artists,ArtistItems,AlbumArtist,Album,AlbumId,ParentId,ParentIndexNumber,IndexNumber,RunTimeTicks")
   } else if (options.mode === "tracks") {
     query.set("recursive", "true")
     query.set("includeItemTypes", "Audio")
     query.set("sortBy", "SortName")
     query.set("sortOrder", "Ascending")
-    query.set("fields", "Genres,Artists,ArtistItems,AlbumArtist,Album,ParentIndexNumber,IndexNumber,RunTimeTicks")
+    query.set("fields", "Genres,Artists,ArtistItems,AlbumArtist,Album,AlbumId,ParentId,ParentIndexNumber,IndexNumber,RunTimeTicks")
   } else {
     // "recent" mode (default)
     query.set("recursive", "true")
     query.set("includeItemTypes", "Audio")
     query.set("sortBy", "DateCreated")
     query.set("sortOrder", "Descending")
-    query.set("fields", "Genres,Artists,ArtistItems,AlbumArtist,Album,ParentIndexNumber,IndexNumber,RunTimeTicks")
+    query.set("fields", "Genres,Artists,ArtistItems,AlbumArtist,Album,AlbumId,ParentId,ParentIndexNumber,IndexNumber,RunTimeTicks")
   }
 
   const response = await jellyfinFetch(connection.url, `/Items?${query}`, connection.deviceId, connection.accessToken)
@@ -366,7 +369,8 @@ export async function fetchJellyfinMusic(
             : []
         const artistName = artists.join(", ") || "Artista Desconhecido"
         const durationMs = d.RunTimeTicks ? Math.round(d.RunTimeTicks / 10_000) : 0
-        const imageId = d.ImageTags?.Primary ? d.Id : d.AlbumId
+        const resolvedAlbumId = d.AlbumId || d.ParentId || null
+        const imageId = d.ImageTags?.Primary ? d.Id : resolvedAlbumId
         const imageUrl = imageId ? `/api/jellyfin/image/${imageId}?type=Primary` : null
 
         tracks.push({
@@ -375,7 +379,7 @@ export async function fetchJellyfinMusic(
           artistName,
           artists,
           album: d.Album?.trim() || null,
-          albumId: d.AlbumId ?? null,
+          albumId: resolvedAlbumId,
           durationMs,
           trackNumber: d.IndexNumber ?? null,
           discNumber: d.ParentIndexNumber ?? null,

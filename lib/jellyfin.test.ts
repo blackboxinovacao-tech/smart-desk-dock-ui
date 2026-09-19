@@ -249,4 +249,49 @@ describe("Jellyfin gateway", () => {
     expect(firstUrl).toContain("/MusicGenres")
     expect(secondUrl).toContain("/Years")
   })
+
+  it("queries album tracks by parentId with proper track ordering", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      Items: [{
+        Id: TRACK_ID,
+        Name: "Album Song 1",
+        Artists: ["Artist"],
+        Album: "My Album",
+        AlbumId: "album-999",
+        IndexNumber: 1,
+        RunTimeTicks: 1800000000,
+      }],
+      TotalRecordCount: 1,
+      StartIndex: 0,
+    }), { status: 200, headers: { "Content-Type": "application/json" } }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+
+    const result = await fetchJellyfinMusic(connection, {
+      mode: "album-tracks",
+      albumId: "album-999",
+      search: "",
+      startIndex: 0,
+      limit: 50,
+    })
+
+    expect(result.tracks).toHaveLength(1)
+    expect(result.tracks[0]).toMatchObject({
+      id: TRACK_ID,
+      name: "Album Song 1",
+      trackNumber: 1,
+      albumId: "album-999",
+    })
+
+    const upstreamUrl = String(fetchMock.mock.calls[0]?.[0])
+    expect(upstreamUrl).toContain("parentId=album-999")
+    expect(upstreamUrl).toContain("sortBy=ParentIndexNumber%2CIndexNumber%2CSortName")
+    expect(upstreamUrl).toContain("includeItemTypes=Audio")
+  })
 })
