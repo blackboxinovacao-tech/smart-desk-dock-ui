@@ -380,25 +380,14 @@ export function JellyfinPanel() {
               {selectedMovie.genres.slice(0, 2).map((genre) => <span key={genre}>{genre}</span>)}
             </div>
             <p className="mt-2 line-clamp-3 max-w-[48rem] text-[clamp(0.62rem,1.55vw,0.78rem)] leading-relaxed text-muted-foreground">{selectedMovie.overview}</p>
-            <div className="mt-3 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setPlayingMovie(selectedMovie)}
-                className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-accent px-4 text-[clamp(0.66rem,1.55vw,0.78rem)] font-semibold text-accent-foreground transition-transform active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
-                <Play className="size-4 fill-current" />
-                {selectedMovie.playbackPositionTicks > 0 && selectedMovie.progressPercent < 95 ? "Continuar" : "Assistir"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedMovie(null)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border/40 bg-secondary/40 px-3 text-[clamp(0.62rem,1.4vw,0.74rem)] font-medium text-muted-foreground transition-[background-color,color,transform] hover:bg-secondary hover:text-foreground active:scale-[0.96] cursor-pointer"
-                aria-label="Voltar para a biblioteca de filmes"
-              >
-                <ArrowLeft className="size-3.5" />
-                <span>Voltar</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setPlayingMovie(selectedMovie)}
+              className="mt-3 inline-flex min-h-10 w-fit items-center gap-2 rounded-lg bg-accent px-4 text-[clamp(0.66rem,1.55vw,0.78rem)] font-semibold text-accent-foreground transition-transform active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+            >
+              <Play className="size-4 fill-current" />
+              {selectedMovie.playbackPositionTicks > 0 && selectedMovie.progressPercent < 95 ? "Continuar" : "Assistir"}
+            </button>
           </div>
         </div>
       </section>
