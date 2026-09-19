@@ -12,6 +12,10 @@ function parseTrustedOrigins() {
   const origins = [
     process.env.BETTER_AUTH_URL,
     process.env.BETTER_AUTH_TRUSTED_ORIGINS,
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
+    "http://localhost:3011",
+    "http://127.0.0.1:3011",
   ]
     .flatMap((value) => value?.split(",") ?? [])
     .map((value) => value.trim())
