@@ -145,39 +145,20 @@ Backlog para evoluir o Focus Dock como um painel de mesa discreto, com foco em u
   - [x] Criar `hooks/use-realtime-agent.ts` para gerenciar microfone, WebRTC, data channel, eventos e cleanup.
   - [x] Criar `lib/realtime-agent.ts` para centralizar instrucoes do agente, modelo padrao e definicoes de ferramentas.
   - [x] Preferir `gpt-realtime-mini` no MVP por custo/latencia.
-  - [ ] Avaliar `gpt-realtime-2` para a versao com ferramentas e raciocinio mais forte.
-  - [ ] Reservar `gpt-realtime-translate` para um modo futuro de traducao, nao para o agente principal.
 
-- [x] Adicionar configuracao por ambiente.
-  - [x] `OPENAI_API_KEY=`
-  - [x] `OPENAI_REALTIME_MODEL=gpt-realtime-mini`
-  - [x] `OPENAI_REALTIME_VOICE=`
-  - [x] `OPENAI_REALTIME_REASONING_EFFORT=low` usado com `gpt-realtime-2`
-  - [x] Ter estado mock/configuracao quando `OPENAI_API_KEY` nao estiver presente.
-
-- [x] Definir comportamento do agente.
-  - [x] Responder em portugues por padrao.
-  - [x] Ser breve e adequado para uma tela de dock.
-  - [x] Usar contexto do Focus Dock: clima, agenda, Spotify, Home Assistant, financeiro e timers.
-  - [x] Nao narrar dados sensiveis em excesso, especialmente financeiro.
-  - [x] Pedir confirmacao antes de qualquer acao que altere estado externo.
-
-- [x] Comecar com ferramentas read-only.
-  - [x] Resumo do clima atual.
-  - [x] Proximo evento e eventos de hoje.
-  - [x] Estado atual do Spotify.
-  - [x] Resumo compacto da carteira.
-  - [x] Estado resumido das entidades favoritas do Home Assistant.
-
-- [ ] Adicionar acoes mutaveis somente apos confirmacao.
-  - [x] Spotify: play/pause, proxima, anterior.
-  - [ ] Spotify: playlist.
-  - Home Assistant: ligar/desligar, cena/script, brilho quando suportado.
-  - [x] Produtividade: iniciar, pausar e reiniciar Pomodoro, timer e cronometro.
-  - Agenda: criar lembrete/evento simples, se a integracao permitir.
-  - [x] Executar comandos simples de Spotify sem confirmacao extra quando o pedido for explicito.
-  - [x] Executar comandos simples de produtividade sem confirmacao extra quando o pedido for explicito.
-  - [ ] Exigir confirmacao para pedidos ambiguos ou acoes de maior impacto.
+- [x] Evoluir para OpenAI GPT-Live (`gpt-live-1`) com Responses Delegation.
+  - [x] Adotar arquitetura split: modelo de voz nativo `gpt-live-1` (full duplex) e backend de raciocínio `gpt-5.6-terra`.
+  - [x] Criar rota segura `app/api/live/session/route.ts` para troca de ofertas SDP WebRTC no servidor sem expor tokens ou client secrets.
+  - [x] Criar `lib/live-agent.ts` com instruções de conversação, prompts de backend e catálogo de 14 ferramentas + web_search.
+  - [x] Criar `hooks/live-tools.ts` para despacho assíncrono de operações e erros padronizados (`OperationFailure`).
+  - [x] Criar `hooks/use-live-agent.ts` com suporte a envelopes `response.event`, `response.output_item.done` e controle de áudio full duplex.
+  - [x] Adicionar ferramentas mutáveis com execução direta para comandos explícitos:
+    - [x] Spotify: play/pause, próxima, anterior e tocar playlist/conteúdo por busca.
+    - [x] Home Assistant: ligar/desligar luzes, ajustar brilho, abrir/fechar coberturas, acionar cenas e scripts.
+    - [x] Produtividade: iniciar, pausar e reiniciar Pomodoro, timer com minutos e cronômetro.
+    - [x] Navegação do Dock: navegar carrossel para painéis específicos (`navigate_dock`) e alternar modo noturno (`toggle_night_dock`).
+    - [x] Clima & Radar: alternar camadas no Windy (`windy_set_overlay`).
+  - [x] Atualizar `VoiceAgentPanel` com status reativo de delegação de ferramentas (`activeTool`) e indicação dos modelos ativos.
 
 - [ ] Validar comportamento em Apple/iOS.
   - Garantir que captura de microfone nasce de gesto explicito do usuario.

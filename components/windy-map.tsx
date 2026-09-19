@@ -5,10 +5,22 @@ import { cn } from "@/lib/utils"
 
 export function WindyMap() {
   const [interactive, setInteractive] = useState(false)
+  const [overlay, setOverlay] = useState<string>("rain")
   const wrapperRef = useRef<HTMLDivElement>(null)
   const touchStartRef = useRef<{ x: number; y: number; page: number } | null>(null)
 
   const exit = useCallback(() => setInteractive(false), [])
+
+  useEffect(() => {
+    const handleOverlayChange = (e: Event) => {
+      const customEvent = e as CustomEvent<{ overlay: string }>
+      if (customEvent.detail?.overlay) {
+        setOverlay(customEvent.detail.overlay)
+      }
+    }
+    window.addEventListener("focusdock:windy-overlay", handleOverlayChange)
+    return () => window.removeEventListener("focusdock:windy-overlay", handleOverlayChange)
+  }, [])
 
   const scrollCarouselBy = useCallback((direction: -1 | 1, fromPage?: number) => {
     const carousel = wrapperRef.current?.closest<HTMLElement>("[data-dock-carousel]")
@@ -65,7 +77,7 @@ export function WindyMap() {
       <h2 id="windy-heading" className="sr-only">Mapa do Clima</h2>
       <div ref={wrapperRef} className={cn("size-full", !interactive && "pointer-events-none")}>
         <iframe
-          src="https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=°C&metricWind=km/h&zoom=11&overlay=rain&product=ecmwf&level=surface&lat=-15.89&lon=-47.808&message=true"
+          src={`https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=°C&metricWind=km/h&zoom=11&overlay=${overlay}&product=ecmwf&level=surface&lat=-15.89&lon=-47.808&message=true`}
           title="Mapa do Clima Windy"
           className={cn("size-full", !interactive && "pointer-events-none")}
           loading="lazy"
