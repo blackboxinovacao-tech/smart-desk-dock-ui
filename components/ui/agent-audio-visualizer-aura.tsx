@@ -138,7 +138,7 @@ vec2 turb(vec2 pos, float t, float it) {
   return pos;
 }
 
-const ITERATIONS = 32;
+const int ITERATIONS = 32;
 
 void main(void) {
   vec2 uv = gl_FragCoord.xy / iResolution.xy;
