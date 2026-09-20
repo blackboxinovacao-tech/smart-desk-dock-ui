@@ -2,11 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { WeatherForecast } from "@/components/weather-forecast"
+import dynamic from "next/dynamic"
 import { ProductivityHub } from "@/components/productivity-hub"
 import { CalendarPage } from "@/components/agenda"
 import { TodayPanel } from "@/components/today-panel"
-import { SettingsPanel } from "@/components/settings-panel"
 import { NightDock } from "@/components/night-dock"
+
+const SettingsPanel = dynamic(
+  () => import("@/components/settings-panel").then((mod) => mod.SettingsPanel),
+  { ssr: false },
+)
 import { HomeAssistantPanel } from "@/components/home-assistant-panel"
 import { SpotifyExpandedPanel } from "@/components/spotify-expanded-panel"
 import { FinancePanel } from "@/components/finance-panel"

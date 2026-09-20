@@ -334,7 +334,7 @@ export function AgentAudioVisualizerAura({
     const uModeLoc = gl.getUniformLocation(program, "uMode")
     const uColorLoc = gl.getUniformLocation(program, "uColor")
 
-    let animId: number
+    let animId = 0
     const startTime = performance.now()
 
     // Smooth parameters
@@ -367,16 +367,9 @@ export function AgentAudioVisualizerAura({
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
 
-    const intersectObs = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        isVisibleRef.current = entry.isIntersecting
-      }
-    })
-    intersectObs.observe(canvas)
-
     const render = (now: number) => {
       if (!isVisibleRef.current) {
-        animId = requestAnimationFrame(render)
+        animId = 0
         return
       }
 
@@ -480,10 +473,21 @@ export function AgentAudioVisualizerAura({
       animId = requestAnimationFrame(render)
     }
 
+    const intersectObs = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const wasVisible = isVisibleRef.current
+        isVisibleRef.current = entry.isIntersecting
+        if (!wasVisible && entry.isIntersecting && !animId) {
+          animId = requestAnimationFrame(render)
+        }
+      }
+    })
+    intersectObs.observe(canvas)
+
     animId = requestAnimationFrame(render)
 
     return () => {
-      cancelAnimationFrame(animId)
+      if (animId) cancelAnimationFrame(animId)
       observer.disconnect()
       intersectObs.disconnect()
       canvas.removeEventListener("webglcontextlost", handleContextLost)

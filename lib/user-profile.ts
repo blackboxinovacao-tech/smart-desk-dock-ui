@@ -101,9 +101,31 @@ function mapProfile(row?: UserProfileRow): UserProfile {
   })
 }
 
+const userProfileCache = new Map<string, { profile: UserProfile; expiresAt: number }>()
+const USER_PROFILE_CACHE_TTL_MS = 60_000
+
+export function clearUserProfileCache(userId?: string) {
+  if (userId) {
+    userProfileCache.delete(userId)
+  } else {
+    userProfileCache.clear()
+  }
+}
+
 export async function getUserProfile(userId: string): Promise<UserProfile> {
+  const now = Date.now()
+  const cached = userProfileCache.get(userId)
+  if (cached && now < cached.expiresAt) {
+    return cached.profile
+  }
+
   const rows = await drizzleDb.select().from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1)
-  return mapProfile(rows[0])
+  const profile = mapProfile(rows[0])
+  userProfileCache.set(userId, {
+    profile,
+    expiresAt: now + USER_PROFILE_CACHE_TTL_MS,
+  })
+  return profile
 }
 
 export async function updateUserProfile(userId: string, patch: UserProfilePatch): Promise<UserProfile> {
@@ -181,6 +203,11 @@ export async function updateUserProfile(userId: string, patch: UserProfilePatch)
         updatedAt: sql`NOW()`,
       },
     })
+
+  userProfileCache.set(userId, {
+    profile: next,
+    expiresAt: Date.now() + USER_PROFILE_CACHE_TTL_MS,
+  })
 
   return next
 }

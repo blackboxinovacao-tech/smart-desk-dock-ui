@@ -9,6 +9,9 @@ export const db = globalForDb.focusDockPool ?? new Pool({
   ssl: process.env.DATABASE_URL?.includes("sslmode=require")
     ? { rejectUnauthorized: false }
     : undefined,
+  max: 10,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 5_000,
 })
 
 if (process.env.NODE_ENV !== "production") {

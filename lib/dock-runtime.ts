@@ -135,7 +135,7 @@ export const DOCK_DATA_SOURCE_DEFINITIONS: Record<DockDataSourceId, DockDataSour
   "spotify-now-playing": {
     label: "Spotify",
     panelIds: ["spotify"],
-    refreshIntervalMs: 1 * 1000,
+    refreshIntervalMs: 5 * 1000,
     lowPowerRefreshIntervalMs: null,
     staleAfterMs: 30 * 1000,
     activeOnly: true,

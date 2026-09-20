@@ -227,11 +227,30 @@ export async function exchangeSpotifyCode(origin: string, code: string) {
   return data
 }
 
+const spotifyAccessTokenCache = new Map<string, { token: string; expiresAt: number }>()
+
+export function clearSpotifyAccessTokenCache(userId?: string) {
+  if (userId) {
+    spotifyAccessTokenCache.delete(userId)
+  } else {
+    spotifyAccessTokenCache.clear()
+  }
+}
+
 export async function refreshSpotifyAccessToken(userId: string) {
   if (!spotifyAppConfigured) throw new OperationFailure(upstreamError("SPOTIFY_NOT_CONFIGURED", "Spotify app is not configured", { retryable: false }))
 
+  const now = Date.now()
+  const cached = spotifyAccessTokenCache.get(userId)
+  if (cached && now < cached.expiresAt - 60_000) {
+    return cached.token
+  }
+
   const refreshToken = await getIntegrationSecret(userId, "spotify", "refresh_token")
-  if (!refreshToken) return null
+  if (!refreshToken) {
+    spotifyAccessTokenCache.delete(userId)
+    return null
+  }
 
   const response = await fetch("https://accounts.spotify.com/api/token", {
     method: "POST",
@@ -250,6 +269,7 @@ export async function refreshSpotifyAccessToken(userId: string) {
   if (!parsed.success) throw new OperationFailure(upstreamError("SPOTIFY_RESPONSE_INVALID", "Spotify returned an invalid token response", { retryable: false }))
   const data = parsed.data
   if (!response.ok || !data.access_token) {
+    spotifyAccessTokenCache.delete(userId)
     if (response.status === 400 || response.status === 401) {
       await deleteIntegrationProvider(userId, "spotify")
       return null
@@ -260,6 +280,12 @@ export async function refreshSpotifyAccessToken(userId: string) {
   if (data.refresh_token) {
     await setIntegrationSecret(userId, "spotify", "refresh_token", data.refresh_token)
   }
+
+  const expiresInSeconds = typeof data.expires_in === "number" && data.expires_in > 0 ? data.expires_in : 3600
+  spotifyAccessTokenCache.set(userId, {
+    token: data.access_token,
+    expiresAt: now + expiresInSeconds * 1000,
+  })
 
   return data.access_token
 }
@@ -277,6 +303,13 @@ export async function getSpotifyAuthStatus(userId: string): Promise<SpotifyAuthS
 export async function saveSpotifyConnection(userId: string, token: SpotifyTokenResponse) {
   if (!token.refresh_token) throw new OperationFailure(upstreamError("SPOTIFY_REFRESH_TOKEN_MISSING", "Spotify refresh token missing", { retryable: false }))
   await setIntegrationSecret(userId, "spotify", "refresh_token", token.refresh_token)
+  if (token.access_token) {
+    const expiresInSeconds = typeof token.expires_in === "number" && token.expires_in > 0 ? token.expires_in : 3600
+    spotifyAccessTokenCache.set(userId, {
+      token: token.access_token,
+      expiresAt: Date.now() + expiresInSeconds * 1000,
+    })
+  }
 }
 
 export async function saveSpotifyProfile(userId: string, accessToken: string) {
@@ -399,7 +432,10 @@ export async function spotifyControl(
     }
   }
 
-  if (response.status === 401) await deleteIntegrationProvider(userId, "spotify")
+  if (response.status === 401) {
+    spotifyAccessTokenCache.delete(userId)
+    await deleteIntegrationProvider(userId, "spotify")
+  }
   if (!response.ok && response.status !== 204) throw spotifyRequestFailure(response.status, "Spotify control")
   return true
 }
@@ -412,6 +448,10 @@ export async function getSpotifyNowPlaying(userId: string) {
     signal: AbortSignal.timeout(10_000),
   })
   if (response.status === 204) return EMPTY_SPOTIFY_STATE
+  if (response.status === 401) {
+    spotifyAccessTokenCache.delete(userId)
+    await deleteIntegrationProvider(userId, "spotify")
+  }
   if (!response.ok) throw spotifyRequestFailure(response.status, "Spotify now playing")
   const parsed = spotifyPlaybackSchema.safeParse(await response.json())
   if (!parsed.success) throw new OperationFailure(upstreamError("SPOTIFY_RESPONSE_INVALID", "Spotify returned an invalid playback response", { retryable: false }))
@@ -439,6 +479,10 @@ export async function getSpotifyDevices(userId: string) {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(10_000),
   })
+  if (response.status === 401) {
+    spotifyAccessTokenCache.delete(userId)
+    await deleteIntegrationProvider(userId, "spotify")
+  }
   if (!response.ok) throw spotifyRequestFailure(response.status, "Spotify devices")
   const parsed = z.object({ devices: z.array(spotifyDeviceSchema).optional() }).passthrough().safeParse(await response.json())
   if (!parsed.success) throw new OperationFailure(upstreamError("SPOTIFY_RESPONSE_INVALID", "Spotify returned an invalid devices response", { retryable: false }))
@@ -456,6 +500,10 @@ export async function getSpotifyPlaylists(userId: string) {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(10_000),
   })
+  if (response.status === 401) {
+    spotifyAccessTokenCache.delete(userId)
+    await deleteIntegrationProvider(userId, "spotify")
+  }
   if (!response.ok) throw spotifyRequestFailure(response.status, "Spotify playlists")
   const parsed = spotifyPlaylistsSchema.safeParse(await response.json())
   if (!parsed.success) throw new OperationFailure(upstreamError("SPOTIFY_RESPONSE_INVALID", "Spotify returned an invalid playlists response", { retryable: false }))
