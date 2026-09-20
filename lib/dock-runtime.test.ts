@@ -87,7 +87,7 @@ describe("dock data runtime", () => {
     unsubscribe()
   })
 
-  it("refreshes Spotify now-playing every second", () => {
-    expect(DOCK_DATA_SOURCE_DEFINITIONS["spotify-now-playing"].refreshIntervalMs).toBe(1000)
+  it("refreshes Spotify now-playing with a balanced 5-second interval", () => {
+    expect(DOCK_DATA_SOURCE_DEFINITIONS["spotify-now-playing"].refreshIntervalMs).toBe(5000)
   })
 })

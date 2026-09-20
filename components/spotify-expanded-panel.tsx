@@ -214,6 +214,23 @@ export function SpotifyExpandedPanel() {
     void fetchPlaylists()
   }, [fetchPlaylists])
 
+  useEffect(() => {
+    if (!nowPlaying.isPlaying || !nowPlaying.durationMs) return
+
+    const interval = setInterval(() => {
+      setNowPlaying((prev) => {
+        if (!prev.isPlaying || !prev.durationMs) return prev
+        const next = prev.progressMs + 1000
+        return {
+          ...prev,
+          progressMs: Math.min(next, prev.durationMs),
+        }
+      })
+    }, 1000)
+
+    return () => clearInterval(interval)
+  }, [nowPlaying.durationMs, nowPlaying.isPlaying])
+
   const isStale = nowPlayingSource.isStale || (nowPlayingSource.data === null && cachedAt !== null)
 
   const progressPercent = useMemo(() => {
