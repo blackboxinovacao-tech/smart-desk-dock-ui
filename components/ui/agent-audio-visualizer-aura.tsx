@@ -125,7 +125,7 @@ vec2 turb(vec2 pos, float t, float it) {
   float frequencyGrowth = 1.4;
   float animTime = t * 0.1 * uSpeed;
 
-  const int LAYERS = 4;
+  const int LAYERS = 3;
   for (int i = 0; i < LAYERS; i++) {
     vec2 rotatedPos = pos * rotation;
     vec2 wave = sin(frequency * rotatedPos + float(i) * animTime + it);
@@ -138,7 +138,7 @@ vec2 turb(vec2 pos, float t, float it) {
   return pos;
 }
 
-const int ITERATIONS = 32;
+const int ITERATIONS = 24;
 
 void main(void) {
   vec2 uv = gl_FragCoord.xy / iResolution.xy;
@@ -342,11 +342,15 @@ export function AgentAudioVisualizerAura({
       color: [...colorRef.current] as [number, number, number],
     }
 
+    const handleContextLost = (e: Event) => {
+      e.preventDefault()
+    }
+    canvas.addEventListener("webglcontextlost", handleContextLost, false)
+
     const resize = () => {
       if (!canvas) return
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
-      const width = Math.floor(canvas.clientWidth * dpr)
-      const height = Math.floor(canvas.clientHeight * dpr)
+      const width = Math.floor(canvas.clientWidth || 240)
+      const height = Math.floor(canvas.clientHeight || 240)
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = Math.max(1, width)
         canvas.height = Math.max(1, height)
@@ -476,11 +480,11 @@ export function AgentAudioVisualizerAura({
       cancelAnimationFrame(animId)
       observer.disconnect()
       intersectObs.disconnect()
+      canvas.removeEventListener("webglcontextlost", handleContextLost)
       gl.deleteBuffer(buffer)
       gl.deleteProgram(program)
       gl.deleteShader(vs)
       gl.deleteShader(fs)
-      gl.getExtension("WEBGL_lose_context")?.loseContext()
     }
   }, []) // Empty deps: single initialization on mount, continuous loop via refs
 
