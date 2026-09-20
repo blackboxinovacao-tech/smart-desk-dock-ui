@@ -94,7 +94,7 @@ export const DOCK_DATA_SOURCE_DEFINITIONS: Record<DockDataSourceId, DockDataSour
   },
   tasks: {
     label: "Google Tasks",
-    panelIds: ["today", "productivity"],
+    panelIds: ["today", "productivity", "tasks"],
     refreshIntervalMs: 60 * 1000,
     lowPowerRefreshIntervalMs: null,
     staleAfterMs: 3 * 60 * 1000,
