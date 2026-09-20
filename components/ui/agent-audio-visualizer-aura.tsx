@@ -221,6 +221,7 @@ export interface AgentAudioVisualizerAuraProps
   colorShift?: number
   themeMode?: "dark" | "light"
   volume?: number
+  scaleMultiplier?: number
 }
 
 export function AgentAudioVisualizerAura({
@@ -229,6 +230,7 @@ export function AgentAudioVisualizerAura({
   colorShift = 0.08,
   themeMode = "dark",
   volume = 0,
+  scaleMultiplier = 1.0,
   size,
   className,
   ...props
@@ -253,6 +255,9 @@ export function AgentAudioVisualizerAura({
 
   const themeModeRef = useRef(themeMode)
   themeModeRef.current = themeMode
+
+  const scaleMultiplierRef = useRef(scaleMultiplier)
+  scaleMultiplierRef.current = scaleMultiplier
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -335,7 +340,7 @@ export function AgentAudioVisualizerAura({
     // Smooth parameters
     const current = {
       speed: 10,
-      scale: 0.22,
+      scale: 0.34,
       amplitude: 0.6,
       frequency: 0.35,
       brightness: 1.1,
@@ -380,8 +385,9 @@ export function AgentAudioVisualizerAura({
       // Dynamic targets based on latest state from refs
       const currentState = stateRef.current
       const currentVolume = volumeRef.current
+      const mult = scaleMultiplierRef.current
       let targetSpeed = 10
-      let targetScale = 0.22
+      let targetScale = 0.34 * mult
       let targetAmplitude = 0.6
       let targetFrequency = 0.35
       let targetBrightness = 1.1
@@ -390,35 +396,35 @@ export function AgentAudioVisualizerAura({
       switch (currentState) {
         case "idle":
           targetSpeed = 10
-          targetScale = 0.22
+          targetScale = 0.34 * mult
           targetAmplitude = 0.6
           targetFrequency = 0.35
           targetBrightness = 1.1
           break
         case "connecting":
           targetSpeed = 24
-          targetScale = 0.28
+          targetScale = 0.37 * mult
           targetAmplitude = 1.0
           targetFrequency = 0.8
           targetBrightness = 1.4
           break
         case "listening":
           targetSpeed = 20
-          targetScale = 0.30 + Math.sin(elapsed * 4) * 0.02
+          targetScale = (0.37 + Math.sin(elapsed * 4) * 0.02) * mult
           targetAmplitude = 0.95
           targetFrequency = 0.65
           targetBrightness = 1.6 + Math.sin(elapsed * 3) * 0.25
           break
         case "thinking":
           targetSpeed = 38
-          targetScale = 0.29
+          targetScale = 0.37 * mult
           targetAmplitude = 1.4
           targetFrequency = 1.1
           targetBrightness = 1.8 + Math.sin(elapsed * 5) * 0.3
           break
         case "delegating":
           targetSpeed = 48
-          targetScale = 0.33
+          targetScale = 0.39 * mult
           targetAmplitude = 1.6
           targetFrequency = 1.3
           targetBrightness = 2.1
@@ -426,14 +432,14 @@ export function AgentAudioVisualizerAura({
           break
         case "speaking":
           targetSpeed = 65
-          targetScale = 0.32 + Math.sin(elapsed * 6) * 0.04 + currentVolume * 0.12
+          targetScale = (0.38 + Math.sin(elapsed * 6) * 0.04 + currentVolume * 0.12) * mult
           targetAmplitude = 1.2 + currentVolume * 0.4
           targetFrequency = 1.0
           targetBrightness = 1.8 + Math.sin(elapsed * 4) * 0.3
           break
         case "error":
           targetSpeed = 6
-          targetScale = 0.18
+          targetScale = 0.28 * mult
           targetAmplitude = 0.4
           targetFrequency = 0.2
           targetBrightness = 0.7

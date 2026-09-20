@@ -6,6 +6,8 @@ import { useLiveAgent, type LiveAgentStatus } from "@/hooks/use-live-agent"
 import { cn } from "@/lib/utils"
 
 import { AgentAudioVisualizerAura } from "@/components/ui/agent-audio-visualizer-aura"
+import { useDockTheme } from "@/components/dock-theme-provider"
+import { DOCK_ACCENT_HEX_COLORS } from "@/lib/dock-theme"
 
 const STATUS_TEXT: Record<LiveAgentStatus, string> = {
   idle: "Toque para falar",
@@ -57,8 +59,12 @@ function statusIcon(status: LiveAgentStatus) {
 
 export function VoiceAgentPanel() {
   const { activeTool, backendModel, error, isConfigured, model, status, stop, toggle, transcript } = useLiveAgent()
+  const { appearance } = useDockTheme()
   const isActive = status !== "idle" && status !== "error"
   const isBusy = status === "connecting"
+
+  const accentHex = DOCK_ACCENT_HEX_COLORS[appearance.accentPreset] ?? "#00e5ff"
+  const auraColor = status === "delegating" ? "#f59e0b" : status === "error" ? "#ef4444" : accentHex
 
   return (
     <section
@@ -107,10 +113,11 @@ export function VoiceAgentPanel() {
           )}
         >
           {/* Visualizador Aura WebGL sempre ativo como núcleo dinâmico do Cockpit */}
-          <div className="absolute inset-0 pointer-events-none flex items-center justify-center overflow-visible">
+          <div className="absolute -inset-6 sm:-inset-8 pointer-events-none flex items-center justify-center overflow-visible">
             <AgentAudioVisualizerAura
               state={status}
-              color={status === "delegating" ? "#f59e0b" : status === "error" ? "#ef4444" : "#00e5ff"}
+              color={auraColor}
+              scaleMultiplier={1.15}
               size="fill"
               className="scale-110"
             />
@@ -118,9 +125,9 @@ export function VoiceAgentPanel() {
 
           <div
             className={cn(
-              "relative z-10 flex items-center justify-center rounded-full p-3.5 transition-all duration-300 group-hover:scale-105",
+              "relative z-10 flex items-center justify-center rounded-full p-3 transition-all duration-300 group-hover:scale-105",
               isActive
-                ? "bg-black/60 backdrop-blur-sm text-foreground shadow-[0_0_2rem_rgba(0,229,255,0.3)] border border-accent/40"
+                ? "bg-black/60 backdrop-blur-sm text-foreground shadow-[0_0_2rem_color-mix(in_oklch,var(--accent)_35%,transparent)] border border-accent/40"
                 : "bg-black/40 backdrop-blur-sm text-foreground/90 border border-white/10 group-hover:border-white/20 group-hover:bg-black/60",
             )}
           >

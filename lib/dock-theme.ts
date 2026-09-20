@@ -81,6 +81,14 @@ export const DOCK_ACCENTS: Array<{ id: DockAccentId; label: string; color: strin
   { id: "magenta", label: "Magenta", color: "oklch(0.68 0.2 330)" },
 ]
 
+export const DOCK_ACCENT_HEX_COLORS: Record<DockAccentId, string> = {
+  green: "#10b981",
+  cyan: "#00e5ff",
+  blue: "#3b82f6",
+  amber: "#f59e0b",
+  magenta: "#d946ef",
+}
+
 export const DOCK_LAYOUTS: Array<{ id: DockLayoutId; label: string; description: string }> = [
   { id: "balanced", label: "Equilibrado", description: "Leitura completa" },
   { id: "compact", label: "Compacto", description: "Mais conteúdo" },
