@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button"
 import { useLiveAgent, type LiveAgentStatus } from "@/hooks/use-live-agent"
 import { cn } from "@/lib/utils"
 
+import { AgentAudioVisualizerAura } from "@/components/ui/agent-audio-visualizer-aura"
+
 const STATUS_TEXT: Record<LiveAgentStatus, string> = {
   idle: "Toque para falar",
   connecting: "Conectando ao GPT-Live",
@@ -95,23 +97,32 @@ export function VoiceAgentPanel() {
           disabled={isBusy}
           aria-label={isActive ? "Encerrar conversa por voz" : "Iniciar conversa com GPT-Live"}
           className={cn(
-            "relative flex aspect-square h-[min(48vh,13.75rem)] min-h-[8rem] items-center justify-center rounded-full border transition-all duration-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:pointer-events-none disabled:opacity-75",
+            "group relative flex aspect-square h-[min(48vh,13.75rem)] min-h-[8rem] items-center justify-center rounded-full border transition-all duration-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:pointer-events-none disabled:opacity-75 overflow-hidden",
             isActive
-              ? "border-accent/60 bg-accent/15 text-accent shadow-[0_0_3.4rem_color-mix(in_oklch,var(--accent)_35%,transparent)]"
-              : "border-border/35 bg-secondary/20 text-foreground hover:bg-secondary/40",
+              ? "border-accent/40 bg-black/40 shadow-[0_0_3.4rem_color-mix(in_oklch,var(--accent)_30%,transparent)]"
+              : "border-border/35 bg-secondary/20 hover:bg-secondary/40",
             status === "error" && "border-destructive/60 bg-destructive/10 text-destructive",
           )}
         >
-          <span
-            className={cn(
-              "absolute inset-[-0.65rem] rounded-full border opacity-0 transition-opacity",
-              isActive && "border-accent/20 opacity-100",
-              status === "listening" && "animate-pulse",
-              status === "speaking" && "scale-105 border-accent/30 opacity-100",
-            )}
-            aria-hidden="true"
-          />
-          {statusIcon(status)}
+          {isActive ? (
+            <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+              <AgentAudioVisualizerAura
+                state={status}
+                color={status === "delegating" ? "#f59e0b" : "#00e5ff"}
+                size="fill"
+                className="scale-125"
+              />
+            </div>
+          ) : (
+            <span
+              className="absolute inset-[-0.65rem] rounded-full border border-border/20 opacity-40 group-hover:opacity-100 transition-opacity"
+              aria-hidden="true"
+            />
+          )}
+
+          <div className="relative z-10 flex items-center justify-center rounded-full bg-background/50 backdrop-blur-xs p-3.5 text-foreground transition-transform group-hover:scale-105">
+            {statusIcon(status)}
+          </div>
         </button>
 
         <div className="flex h-[clamp(1.7rem,4.6vh,2.2rem)] items-center gap-2 text-[clamp(0.85rem,2.1vw,1.08rem)] font-semibold text-foreground">
