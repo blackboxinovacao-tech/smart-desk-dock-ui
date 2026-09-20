@@ -139,12 +139,13 @@ async function fetchAllPages<T>(
   url: string,
   accessToken: string,
   itemSchema: z.ZodType<T>,
+  extraParams?: Record<string, string>,
 ) {
   const items: T[] = []
   let pageToken: string | undefined
 
   do {
-    const params = new URLSearchParams({ maxResults: "100" })
+    const params = new URLSearchParams({ maxResults: "100", ...extraParams })
     if (pageToken) params.set("pageToken", pageToken)
     const page = await fetchPage(`${url}?${params.toString()}`, accessToken, itemSchema)
     items.push(...page.items)
@@ -154,8 +155,16 @@ async function fetchAllPages<T>(
   return items
 }
 
-function normalizeTask(task: GoogleTaskResponse, taskListId: string, taskListTitle: string): GoogleTask | null {
-  if (task.deleted || task.hidden || task.status === "completed") return null
+function normalizeTask(
+  task: GoogleTaskResponse,
+  taskListId: string,
+  taskListTitle: string,
+  includeCompleted = false,
+): GoogleTask | null {
+  if (task.deleted) return null
+  if (!includeCompleted && (task.hidden || task.status === "completed")) return null
+
+  const isCompleted = task.status === "completed"
 
   return {
     id: task.id,
@@ -164,7 +173,7 @@ function normalizeTask(task: GoogleTaskResponse, taskListId: string, taskListTit
     title: task.title?.trim() || "Sem título",
     notes: task.notes?.trim() || null,
     due: task.due ?? null,
-    completed: false,
+    completed: isCompleted,
     updated: task.updated ?? null,
   }
 }
@@ -182,16 +191,25 @@ export async function fetchGoogleTaskLists(accessToken: string): Promise<GoogleT
   }))
 }
 
-export async function fetchGoogleTasks(accessToken: string): Promise<{ taskLists: GoogleTaskList[]; tasks: GoogleTask[] }> {
+export async function fetchGoogleTasks(
+  accessToken: string,
+  options: { includeCompleted?: boolean } = {},
+): Promise<{ taskLists: GoogleTaskList[]; tasks: GoogleTask[] }> {
+  const { includeCompleted = false } = options
   const taskLists = await fetchGoogleTaskLists(accessToken)
+  const queryParams = includeCompleted
+    ? { showCompleted: "true", showHidden: "true" }
+    : undefined
+
   const tasksByList = await Promise.all(taskLists.map(async (taskList) => {
     const tasks = await fetchAllPages(
       `${GOOGLE_TASKS_API}/lists/${encodeURIComponent(taskList.id)}/tasks`,
       accessToken,
       googleTaskSchema,
+      queryParams,
     )
     return tasks
-      .map((task) => normalizeTask(task, taskList.id, taskList.title))
+      .map((task) => normalizeTask(task, taskList.id, taskList.title, includeCompleted))
       .filter((task): task is GoogleTask => Boolean(task))
   }))
 
@@ -219,6 +237,40 @@ export async function updateGoogleTaskStatus({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: completed ? "completed" : "needsAction" }),
+    },
+  )
+  const parsed = googleTaskSchema.safeParse(await response.json())
+  if (!parsed.success) {
+    throw new OperationFailure(upstreamError("GOOGLE_TASKS_RESPONSE_INVALID", "Google Tasks returned an invalid task", { retryable: false }))
+  }
+
+  return parsed.data
+}
+
+export async function createGoogleTask({
+  accessToken,
+  taskListId,
+  title,
+  notes,
+  due,
+}: {
+  accessToken: string
+  taskListId: string
+  title: string
+  notes?: string
+  due?: string
+}) {
+  const response = await requestGoogleTasks(
+    `${GOOGLE_TASKS_API}/lists/${encodeURIComponent(taskListId)}/tasks`,
+    accessToken,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        ...(notes ? { notes } : {}),
+        ...(due ? { due } : {}),
+      }),
     },
   )
   const parsed = googleTaskSchema.safeParse(await response.json())

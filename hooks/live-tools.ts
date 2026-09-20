@@ -6,8 +6,11 @@ import type { z } from "zod"
 import {
   calendarEventsApiResponseSchema,
   financeSummaryApiResponseSchema,
+  googleTasksApiResponseSchema,
   homeAssistantEntitiesApiResponseSchema,
   homeAssistantServiceInputSchema,
+  realtimeCreateTaskInputSchema,
+  realtimeGetTasksInputSchema,
   realtimeHomeAssistantControlInputSchema,
   realtimeNavigateDockInputSchema,
   realtimeProductivityControlInputSchema,
@@ -43,6 +46,8 @@ export type LiveToolName =
   | "windy_set_overlay"
   | "navigate_dock"
   | "toggle_night_dock"
+  | "get_tasks"
+  | "create_task"
 
 type ToolResult = RealtimeToolResult
 
@@ -482,6 +487,67 @@ function toggleNightDock(args: Record<string, unknown>): ToolResult {
   }
 }
 
+async function getTasks(args: Record<string, unknown>): Promise<ToolResult> {
+  const parsed = realtimeGetTasksInputSchema.safeParse(args)
+  const filter = parsed.success && parsed.data.filter ? parsed.data.filter : "all"
+
+  const data = await readJson("/api/google-tasks", googleTasksApiResponseSchema)
+  const tasks = data.tasks ?? []
+  const now = new Date()
+  const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+
+  const filtered = tasks.filter((t) => {
+    if (t.completed) return false
+    if (filter === "all") return true
+    if (!t.due) return filter === "nodate"
+    const dueDate = new Date(t.due)
+    if (Number.isNaN(dueDate.getTime())) return filter === "nodate"
+    if (filter === "today") return dueDate <= todayEnd
+    if (filter === "upcoming") return dueDate > todayEnd
+    return true
+  })
+
+  return {
+    ok: true,
+    data: {
+      total: filtered.length,
+      filter,
+      tasks: filtered.slice(0, 8).map((t) => ({
+        title: t.title,
+        due: t.due,
+        list: t.taskListTitle,
+      })),
+    },
+  }
+}
+
+async function createTask(args: Record<string, unknown>): Promise<ToolResult> {
+  const parsed = realtimeCreateTaskInputSchema.safeParse(args)
+  if (!parsed.success) {
+    const error = validationError("Parâmetros inválidos para criar tarefa", parsed.error.issues.map((i) => i.path.join(".")))
+    return { ok: false, error: error.message, operationError: error }
+  }
+
+  const response = await fetch("/api/google-tasks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(parsed.data),
+  })
+
+  if (!response.ok) {
+    const error = upstreamError("GOOGLE_TASKS_CREATE_FAILED", "Falha ao criar tarefa no Google Tasks")
+    return { ok: false, error: error.message, operationError: error }
+  }
+
+  return {
+    ok: true,
+    data: {
+      executed: true,
+      title: parsed.data.title,
+    },
+  }
+}
+
 function parseToolArguments(rawArguments: string | undefined): Record<string, unknown> {
   if (!rawArguments) return {}
   try {
@@ -525,6 +591,10 @@ export async function executeLiveTool(name: string, rawArguments?: string): Prom
         return navigateDock(args)
       case "toggle_night_dock":
         return toggleNightDock(args)
+      case "get_tasks":
+        return await getTasks(args)
+      case "create_task":
+        return await createTask(args)
       default:
         return {
           ok: false,

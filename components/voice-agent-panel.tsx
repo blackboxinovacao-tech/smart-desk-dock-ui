@@ -32,6 +32,8 @@ const TOOL_LABELS: Record<string, string> = {
   windy_set_overlay: "Alternando radar...",
   navigate_dock: "Navegando no dock...",
   toggle_night_dock: "Ajustando modo noturno...",
+  get_tasks: "Consultando tarefas...",
+  create_task: "Criando nova tarefa...",
 }
 
 function statusIcon(status: LiveAgentStatus) {

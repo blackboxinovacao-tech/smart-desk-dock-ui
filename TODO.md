@@ -131,12 +131,12 @@ Backlog para evoluir o Focus Dock como um painel de mesa discreto, com foco em u
   - [x] Componente `TodayTasks` integrado ao `TodayPanel` e `FocusPlanningPanel`.
   - [x] Marcacao de conclusao de tarefas com feedback otimista.
 
-- [ ] Criar painel de tela cheia dedicado para as Tarefas / Pendencias no carrossel.
-  - [ ] Adicionar novo painel independente no carrossel horizontal (`TasksPanel` / `Pendencias`).
-  - [ ] Layout em landscape (667 x 375 px) focado em leitura instantanea (< 1 segundo) e zero scroll vertical interno.
-  - [ ] Abas / filtros rapidos: "Vence hoje", "Proximos dias", "Sem data" e "Concluidas".
-  - [ ] Acoes sem friccao: completar tarefa com 1 toque, desmarcar e criar nova pendencia rapida.
-  - [ ] Integracao com GPT-Live: permitir listar tarefas e adicionar nova pendencia por voz.
+- [x] Criar painel de tela cheia dedicado para as Tarefas / Pendencias no carrossel.
+  - [x] Adicionar novo painel independente no carrossel horizontal (`TasksPanel` / `Tarefas`).
+  - [x] Layout em landscape (667 x 375 px) focado em leitura instantanea (< 1 segundo) e zero scroll vertical interno.
+  - [x] Abas / filtros rapidos: "Hoje", "Proximas", "Sem data" e "Concluidas".
+  - [x] Acoes sem friccao: completar tarefa com 1 toque, desmarcar e criar nova pendencia rapida (modal).
+  - [x] Integracao com GPT-Live: permitir listar tarefas e adicionar nova pendencia por voz (`get_tasks`, `create_task`).
   - [ ] Suporte opcional a provedores adicionais (Todoist, Notion, Linear).
 
 ## P2 - Agente de voz realtime

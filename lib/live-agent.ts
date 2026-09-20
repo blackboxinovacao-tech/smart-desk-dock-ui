@@ -1,5 +1,7 @@
 import { z } from "zod"
 import {
+  realtimeCreateTaskInputSchema,
+  realtimeGetTasksInputSchema,
   realtimeHomeAssistantControlInputSchema,
   realtimeNavigateDockInputSchema,
   realtimeProductivityControlInputSchema,
@@ -33,8 +35,10 @@ Regras de Operação:
 1. Mídia (Spotify):
    - Para pedidos como "tocar", "pausar", "próxima", "voltar", "mudo" use 'spotify_control' diretamente sem pedir confirmação.
    - Para tocar playlists, faixas ou artistas ("tocar lofi", "tocar jazz"), use 'spotify_play_content'.
-2. Produtividade:
+2. Produtividade & Tarefas:
    - Para Pomodoro, Timer regressivo ou Cronômetro ("iniciar pomodoro", "timer de 10 minutos", "zerar cronômetro"), use 'productivity_control' diretamente.
+   - Para consultar tarefas ou pendências ("quais minhas tarefas", "o que tenho pendente hoje"), use 'get_tasks'.
+   - Para adicionar uma nova tarefa ("adicionar tarefa comprar café", "criar tarefa revisar código"), use 'create_task'.
 3. Casa Inteligente (Home Assistant):
    - Para ligar/desligar luzes, ajustar brilho, abrir/fechar coberturas ou acionar cenas/scripts, use 'home_assistant_control'.
 4. Agenda:
@@ -45,7 +49,7 @@ Regras de Operação:
 6. Finanças:
    - Use 'get_finance_summary'. Comente apenas sobre a variação percentual do dia e o comportamento geral da carteira. Nunca anuncie saldos em dinheiro altos em voz alta, a menos que explicitamente solicitado.
 7. Cockpit UI:
-   - Para mudar a tela exibida no carrossel ("ir para o clima", "abrir painel da casa"), use 'navigate_dock'.
+   - Para mudar a tela exibida no carrossel ("ir para o clima", "abrir tarefas", "abrir painel da casa"), use 'navigate_dock'.
    - Para ligar/desligar modo noturno, use 'toggle_night_dock'.
 8. Web Search:
    - Use a pesquisa na web quando o usuário fizer perguntas factuais gerais além dos dados do dock.
@@ -163,7 +167,7 @@ export const LIVE_TOOLS = [
   {
     type: "function",
     name: "navigate_dock",
-    description: "Navega o carrossel do Focus Dock até um painel específico (today, weather, productivity, calendar, home, finance, media, windy, night).",
+    description: "Navega o carrossel do Focus Dock até um painel específico (today, weather, productivity, calendar, tasks, home, finance, media, windy, night).",
     parameters: toolParameters(realtimeNavigateDockInputSchema),
   },
   {
@@ -171,6 +175,18 @@ export const LIVE_TOOLS = [
     name: "toggle_night_dock",
     description: "Ativa ou desativa o modo noturno NightDock no cockpit.",
     parameters: toolParameters(realtimeToggleNightDockInputSchema),
+  },
+  {
+    type: "function",
+    name: "get_tasks",
+    description: "Consulta as tarefas e pendências sincronizadas com o Google Tasks com filtro opcional (today, upcoming, nodate, all).",
+    parameters: toolParameters(realtimeGetTasksInputSchema),
+  },
+  {
+    type: "function",
+    name: "create_task",
+    description: "Cria uma nova tarefa no Google Tasks do usuário.",
+    parameters: toolParameters(realtimeCreateTaskInputSchema),
   },
   {
     type: "web_search",

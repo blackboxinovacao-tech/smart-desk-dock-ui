@@ -83,6 +83,7 @@ describe("GPT-Live agent contracts and session payload", () => {
 
   it("validates navigate dock and night dock input", () => {
     expect(realtimeNavigateDockInputSchema.safeParse({ panel: "weather" }).success).toBe(true)
+    expect(realtimeNavigateDockInputSchema.safeParse({ panel: "tasks" }).success).toBe(true)
     expect(realtimeNavigateDockInputSchema.safeParse({ panel: "invalid_panel" }).success).toBe(false)
     expect(realtimeToggleNightDockInputSchema.safeParse({ enabled: true }).success).toBe(true)
     expect(realtimeToggleNightDockInputSchema.safeParse({}).success).toBe(true)

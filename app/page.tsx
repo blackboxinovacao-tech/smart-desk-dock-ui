@@ -14,6 +14,7 @@ import { VoiceAgentPanel } from "@/components/voice-agent-panel"
 import { WindyMap } from "@/components/windy-map"
 import { JellyfinPanel } from "@/components/jellyfin-panel"
 import { JellyfinMusicPanel } from "@/components/jellyfin-music-panel"
+import { TasksPanel } from "@/components/tasks-panel"
 import { AuthGate } from "@/components/auth-gate"
 import { PanelErrorBoundary } from "@/components/panel-error-boundary"
 import { useDockPanels } from "@/components/dock-panel-provider"
@@ -27,6 +28,7 @@ const PANEL_COMPONENTS: Record<DockPanelId, () => React.ReactNode> = {
   weather: WeatherForecast,
   productivity: ProductivityHub,
   agenda: CalendarPage,
+  tasks: TasksPanel,
   "home-assistant": HomeAssistantPanel,
   finance: FinancePanel,
   jellyfin: JellyfinPanel,
@@ -153,6 +155,7 @@ export default function Page() {
         media: "spotify",
         spotify: "spotify",
         windy: "windy-map",
+        tasks: "tasks",
       }
 
       const targetId = panelMap[requested]

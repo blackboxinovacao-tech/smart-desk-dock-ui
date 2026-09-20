@@ -307,7 +307,7 @@ export const realtimeWindyOverlayInputSchema = z.object({
 }).strict()
 
 export const realtimeNavigateDockInputSchema = z.object({
-  panel: z.enum(["today", "weather", "productivity", "calendar", "home", "finance", "media", "windy", "night"]),
+  panel: z.enum(["today", "weather", "productivity", "calendar", "home", "finance", "media", "windy", "night", "tasks"]),
 }).strict()
 
 export const realtimeToggleNightDockInputSchema = z.object({
@@ -357,6 +357,23 @@ export const googleTasksPatchSchema = z.object({
   taskListId: z.string().trim().min(1).max(512),
   taskId: z.string().trim().min(1).max(512),
   completed: z.boolean(),
+}).strict()
+
+export const googleTasksPostSchema = z.object({
+  taskListId: z.string().trim().min(1).max(512).optional(),
+  title: z.string().trim().min(1).max(1024),
+  notes: z.string().trim().max(4096).optional(),
+  due: z.string().datetime({ offset: true }).optional(),
+}).strict()
+
+export const realtimeGetTasksInputSchema = z.object({
+  filter: z.enum(["today", "upcoming", "nodate", "all"]).optional(),
+}).strict()
+
+export const realtimeCreateTaskInputSchema = z.object({
+  title: z.string().trim().min(1).max(1024),
+  due: z.string().datetime({ offset: true }).optional(),
+  taskListId: z.string().trim().min(1).max(512).optional(),
 }).strict()
 
 export const googleTasksApiResponseSchema = z.object({
