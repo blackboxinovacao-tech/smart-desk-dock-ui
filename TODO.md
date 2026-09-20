@@ -81,9 +81,11 @@ Backlog para evoluir o Focus Dock como um painel de mesa discreto, com foco em u
   - [x] Agenda padrao, quando houver multiplas agendas.
   - [x] Mostrar a engrenagem de configuracoes somente na primeira tela.
 
-- [ ] Expandir configuracoes restantes.
-  - Tema/brilho.
-  - Cidade exibida do clima.
+- [x] Expandir configuracoes restantes.
+  - [x] Tema/brilho e presets visuais (Cockpit, Blue Hour, Warm Desk, Paper Light).
+  - [x] Modos de layout (Balanceado, Foco, Compacto) e cores de acao cromatica.
+  - [x] Cidade exibida, coordenadas e fuso horario do clima no perfil do usuario.
+  - [x] Relogios mundiais secundarios para o painel Today.
 
 - [x] Persistir preferencias locais.
   - [x] Usar chaves versionadas em `localStorage`.
@@ -123,12 +125,19 @@ Backlog para evoluir o Focus Dock como um painel de mesa discreto, com foco em u
 
 ## P2 - Inbox Zero / Pendencias
 
-- [ ] Criar painel de pendencias.
-  - Avaliar integracoes com Gmail, Notion, Todoist e Linear.
-  - Comecar com no maximo 3 a 5 itens realmente acionaveis.
-  - Separar "precisa resposta", "vence hoje" e "aguardando".
-  - Evitar transformar o dock em lista longa de tarefas.
-  - Permitir esconder itens sensiveis ou pessoais.
+- [x] Integracao inicial com Google Tasks.
+  - [x] Rota server-side `/api/google-tasks` com suporte a escopos sociais do Better Auth.
+  - [x] Helper e contratos tipados `lib/google-tasks.ts` com testes unitarios.
+  - [x] Componente `TodayTasks` integrado ao `TodayPanel` e `FocusPlanningPanel`.
+  - [x] Marcacao de conclusao de tarefas com feedback otimista.
+
+- [ ] Criar painel de tela cheia dedicado para as Tarefas / Pendencias no carrossel.
+  - [ ] Adicionar novo painel independente no carrossel horizontal (`TasksPanel` / `Pendencias`).
+  - [ ] Layout em landscape (667 x 375 px) focado em leitura instantanea (< 1 segundo) e zero scroll vertical interno.
+  - [ ] Abas / filtros rapidos: "Vence hoje", "Proximos dias", "Sem data" e "Concluidas".
+  - [ ] Acoes sem friccao: completar tarefa com 1 toque, desmarcar e criar nova pendencia rapida.
+  - [ ] Integracao com GPT-Live: permitir listar tarefas e adicionar nova pendencia por voz.
+  - [ ] Suporte opcional a provedores adicionais (Todoist, Notion, Linear).
 
 ## P2 - Agente de voz realtime
 
@@ -215,11 +224,12 @@ Backlog para evoluir o Focus Dock como um painel de mesa discreto, com foco em u
   - [x] Documentar variaveis `GOOGLE_*`.
   - [x] Documentar limitacoes de Apple para PWA/Home Screen.
 
-- [ ] Adicionar verificacoes basicas.
+- [x] Adicionar verificacoes basicas.
   - [x] Testar normalizacao de eventos do Google Calendar.
-  - [ ] Rodar `pnpm lint`.
+  - [x] Rodar `pnpm lint`.
   - [x] Rodar `pnpm exec tsc --noEmit`.
   - [x] Rodar `pnpm build`.
+  - [x] Unificar portao de qualidade no comando `pnpm check`.
 
 ## P3 - Segurança operacional
 
