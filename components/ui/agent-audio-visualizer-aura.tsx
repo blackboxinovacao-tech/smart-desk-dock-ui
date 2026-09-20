@@ -138,7 +138,7 @@ vec2 turb(vec2 pos, float t, float it) {
   return pos;
 }
 
-const float ITERATIONS = 32.0;
+const ITERATIONS = 32;
 
 void main(void) {
   vec2 uv = gl_FragCoord.xy / iResolution.xy;
@@ -147,11 +147,11 @@ void main(void) {
   float t = iTime * 0.5;
   vec2 pos = uv - 0.5;
 
-  vec2 prevPos = turb(pos, t, 0.0 - 1.0 / ITERATIONS);
+  vec2 prevPos = turb(pos, t, 0.0 - 1.0 / float(ITERATIONS));
   float spacing = mix(1.0, TAU, uSpacing);
 
-  for (float i = 1.0; i < ITERATIONS + 1.0; i++) {
-    float iter = i / ITERATIONS;
+  for (int i = 1; i <= ITERATIONS; i++) {
+    float iter = float(i) / float(ITERATIONS);
     vec2 st = turb(pos, t, iter * spacing);
     float d = abs(getSdf(st));
     float pd = distance(st, prevPos);
@@ -171,7 +171,7 @@ void main(void) {
     bloom += clamp(invd, 0.0, 250.0) * col;
   }
 
-  pp *= 1.0 / ITERATIONS;
+  pp *= 1.0 / float(ITERATIONS);
 
   vec3 finalCol;
   if (uMode < 0.5) {
@@ -238,6 +238,22 @@ export function AgentAudioVisualizerAura({
 
   const rgbColor = useMemo(() => hexToRgb(color), [color])
 
+  // Stable refs to prevent tearing down WebGL context on prop changes
+  const stateRef = useRef(state)
+  stateRef.current = state
+
+  const volumeRef = useRef(volume)
+  volumeRef.current = volume
+
+  const colorRef = useRef(rgbColor)
+  colorRef.current = rgbColor
+
+  const colorShiftRef = useRef(colorShift)
+  colorShiftRef.current = colorShift
+
+  const themeModeRef = useRef(themeMode)
+  themeModeRef.current = themeMode
+
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -255,11 +271,19 @@ export function AgentAudioVisualizerAura({
     if (!vs) return
     gl.shaderSource(vs, VERTEX_SHADER_SOURCE)
     gl.compileShader(vs)
+    if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
+      console.warn("Aura vertex shader error:", gl.getShaderInfoLog(vs))
+      return
+    }
 
     const fs = gl.createShader(gl.FRAGMENT_SHADER)
     if (!fs) return
     gl.shaderSource(fs, FRAGMENT_SHADER_SOURCE)
     gl.compileShader(fs)
+    if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+      console.warn("Aura fragment shader error:", gl.getShaderInfoLog(fs))
+      return
+    }
 
     const program = gl.createProgram()
     if (!program) return
@@ -310,12 +334,12 @@ export function AgentAudioVisualizerAura({
 
     // Smooth parameters
     const current = {
-      speed: 8,
+      speed: 10,
       scale: 0.22,
       amplitude: 0.6,
-      frequency: 0.3,
-      brightness: 0.9,
-      color: [...rgbColor] as [number, number, number],
+      frequency: 0.35,
+      brightness: 1.1,
+      color: [...colorRef.current] as [number, number, number],
     }
 
     const resize = () => {
@@ -349,21 +373,23 @@ export function AgentAudioVisualizerAura({
 
       const elapsed = (now - startTime) / 1000
 
-      // Dynamic targets based on state
-      let targetSpeed = 8
+      // Dynamic targets based on latest state from refs
+      const currentState = stateRef.current
+      const currentVolume = volumeRef.current
+      let targetSpeed = 10
       let targetScale = 0.22
       let targetAmplitude = 0.6
-      let targetFrequency = 0.3
-      let targetBrightness = 0.9
-      let targetColor = rgbColor
+      let targetFrequency = 0.35
+      let targetBrightness = 1.1
+      let targetColor: [number, number, number] = colorRef.current
 
-      switch (state) {
+      switch (currentState) {
         case "idle":
           targetSpeed = 10
           targetScale = 0.22
           targetAmplitude = 0.6
           targetFrequency = 0.35
-          targetBrightness = 0.85
+          targetBrightness = 1.1
           break
         case "connecting":
           targetSpeed = 24
@@ -374,9 +400,9 @@ export function AgentAudioVisualizerAura({
           break
         case "listening":
           targetSpeed = 20
-          targetScale = 0.32 + Math.sin(elapsed * 4) * 0.02
-          targetAmplitude = 0.9
-          targetFrequency = 0.6
+          targetScale = 0.30 + Math.sin(elapsed * 4) * 0.02
+          targetAmplitude = 0.95
+          targetFrequency = 0.65
           targetBrightness = 1.6 + Math.sin(elapsed * 3) * 0.25
           break
         case "thinking":
@@ -396,8 +422,8 @@ export function AgentAudioVisualizerAura({
           break
         case "speaking":
           targetSpeed = 65
-          targetScale = 0.32 + Math.sin(elapsed * 6) * 0.04 + volume * 0.12
-          targetAmplitude = 1.2 + volume * 0.4
+          targetScale = 0.32 + Math.sin(elapsed * 6) * 0.04 + currentVolume * 0.12
+          targetAmplitude = 1.2 + currentVolume * 0.4
           targetFrequency = 1.0
           targetBrightness = 1.8 + Math.sin(elapsed * 4) * 0.3
           break
@@ -434,10 +460,10 @@ export function AgentAudioVisualizerAura({
       gl.uniform1f(uBloomLoc, 0.0)
       gl.uniform1f(uMixLoc, current.brightness)
       gl.uniform1f(uSpacingLoc, 0.5)
-      gl.uniform1f(uColorShiftLoc, colorShift)
+      gl.uniform1f(uColorShiftLoc, colorShiftRef.current)
       gl.uniform1f(uVarianceLoc, 0.1)
       gl.uniform1f(uSmoothLoc, 1.0)
-      gl.uniform1f(uModeLoc, themeMode === "light" ? 1.0 : 0.0)
+      gl.uniform1f(uModeLoc, themeModeRef.current === "light" ? 1.0 : 0.0)
       gl.uniform3fv(uColorLoc, current.color)
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
@@ -456,7 +482,7 @@ export function AgentAudioVisualizerAura({
       gl.deleteShader(fs)
       gl.getExtension("WEBGL_lose_context")?.loseContext()
     }
-  }, [colorShift, rgbColor, state, themeMode, volume])
+  }, []) // Empty deps: single initialization on mount, continuous loop via refs
 
   return (
     <div className={cn(agentAudioVisualizerAuraVariants({ size }), className)} {...props}>
@@ -464,3 +490,4 @@ export function AgentAudioVisualizerAura({
     </div>
   )
 }
+

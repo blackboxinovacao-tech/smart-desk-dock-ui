@@ -97,30 +97,31 @@ export function VoiceAgentPanel() {
           disabled={isBusy}
           aria-label={isActive ? "Encerrar conversa por voz" : "Iniciar conversa com GPT-Live"}
           className={cn(
-            "group relative flex aspect-square h-[min(48vh,13.75rem)] min-h-[8rem] items-center justify-center rounded-full border transition-all duration-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:pointer-events-none disabled:opacity-75 overflow-hidden",
+            "group relative flex aspect-square h-[min(52vh,14.5rem)] min-h-[8.5rem] items-center justify-center rounded-full transition-all duration-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:pointer-events-none disabled:opacity-75",
             isActive
-              ? "border-accent/40 bg-black/40 shadow-[0_0_3.4rem_color-mix(in_oklch,var(--accent)_30%,transparent)]"
-              : "border-border/35 bg-secondary/20 hover:bg-secondary/40",
-            status === "error" && "border-destructive/60 bg-destructive/10 text-destructive",
+              ? "shadow-[0_0_3.4rem_color-mix(in_oklch,var(--accent)_30%,transparent)]"
+              : "hover:scale-[1.02]",
+            status === "error" && "text-destructive",
           )}
         >
-          {isActive ? (
-            <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-              <AgentAudioVisualizerAura
-                state={status}
-                color={status === "delegating" ? "#f59e0b" : "#00e5ff"}
-                size="fill"
-                className="scale-125"
-              />
-            </div>
-          ) : (
-            <span
-              className="absolute inset-[-0.65rem] rounded-full border border-border/20 opacity-40 group-hover:opacity-100 transition-opacity"
-              aria-hidden="true"
+          {/* Visualizador Aura WebGL sempre ativo como núcleo dinâmico do Cockpit */}
+          <div className="absolute inset-0 pointer-events-none flex items-center justify-center overflow-visible">
+            <AgentAudioVisualizerAura
+              state={status}
+              color={status === "delegating" ? "#f59e0b" : status === "error" ? "#ef4444" : "#00e5ff"}
+              size="fill"
+              className="scale-110"
             />
-          )}
+          </div>
 
-          <div className="relative z-10 flex items-center justify-center rounded-full bg-background/50 backdrop-blur-xs p-3.5 text-foreground transition-transform group-hover:scale-105">
+          <div
+            className={cn(
+              "relative z-10 flex items-center justify-center rounded-full p-3.5 transition-all duration-300 group-hover:scale-105",
+              isActive
+                ? "bg-black/60 backdrop-blur-sm text-foreground shadow-[0_0_2rem_rgba(0,229,255,0.3)] border border-accent/40"
+                : "bg-black/40 backdrop-blur-sm text-foreground/90 border border-white/10 group-hover:border-white/20 group-hover:bg-black/60",
+            )}
+          >
             {statusIcon(status)}
           </div>
         </button>
