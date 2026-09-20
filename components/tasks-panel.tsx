@@ -299,7 +299,7 @@ export function TasksPanel() {
       className="flex h-full w-full flex-col justify-between dock-px py-[clamp(0.4rem,1.2vh,0.75rem)] overflow-hidden"
     >
       {/* ── Top Header ─────────────────────────────────────────────── */}
-      <header className="flex shrink-0 items-center justify-between gap-2 pb-[clamp(0.3rem,0.8vh,0.5rem)]">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/25 pb-[clamp(0.35rem,1vh,0.55rem)] pr-14">
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/40 text-foreground">
             <ListTodo className="size-4 text-accent" />
@@ -319,7 +319,7 @@ export function TasksPanel() {
         </div>
 
         {/* Header Right Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {taskLists.length > 1 && (
             <div className="relative inline-flex items-center">
               <select
@@ -364,7 +364,7 @@ export function TasksPanel() {
       </header>
 
       {/* ── Main Cockpit Content (2-Column Grid, Zero Vertical Scroll) ── */}
-      <div className="grid min-h-0 flex-1 grid-cols-[clamp(11rem,32%,14.5rem)_minmax(0,1fr)] gap-[clamp(0.55rem,1.8vw,1.1rem)] overflow-hidden">
+      <div className="grid min-h-0 flex-1 grid-cols-[clamp(11rem,32%,14.5rem)_minmax(0,1fr)] gap-[clamp(0.55rem,1.8vw,1.1rem)] pt-[clamp(0.35rem,1vh,0.55rem)] overflow-hidden">
         {/* Left Column: Metric & Quick Filters */}
         <aside className="flex min-h-0 min-w-0 flex-col justify-between rounded-xl border border-border/35 bg-secondary/20 p-[clamp(0.5rem,1.3vw,0.8rem)] overflow-hidden">
           {/* Main Metric */}
