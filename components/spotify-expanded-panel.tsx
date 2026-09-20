@@ -228,8 +228,16 @@ export function SpotifyExpandedPanel() {
   async function handlePlayPause() {
     const action = nowPlaying.isPlaying ? "pause" : "play"
     setNowPlaying((current) => ({ ...current, isPlaying: !current.isPlaying }))
-    await sendControl({ action })
-    setTimeout(() => nowPlayingSource.refresh(), 1500)
+
+    const fallbackDevice = !nowPlaying.isPlaying && !nowPlaying.deviceName
+      ? devices.find((d) => !d.isRestricted && d.id)?.id ?? undefined
+      : undefined
+
+    await sendControl({ action, deviceId: fallbackDevice })
+    setTimeout(() => {
+      nowPlayingSource.refresh()
+      devicesSource.refresh()
+    }, 1500)
   }
 
   async function handlePrevious() {

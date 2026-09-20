@@ -100,6 +100,14 @@ function spotifyRequestFailure(status: number, operation: string) {
       retryable: false,
     })
   }
+  if (status === 404) {
+    return new OperationFailure({
+      code: "SPOTIFY_NO_ACTIVE_DEVICE",
+      category: "conflict",
+      message: "Nenhum aparelho ativo encontrado. Abra o Spotify em um computador, celular ou caixa de som.",
+      retryable: false,
+    })
+  }
   return new OperationFailure(upstreamError(
     status === 429 ? "SPOTIFY_RATE_LIMITED" : "SPOTIFY_UPSTREAM_FAILED",
     `${operation} failed`,
@@ -337,9 +345,14 @@ export async function spotifyControl(
                   : "https://api.spotify.com/v1/me/player/play",
                 method: "PUT",
               }
-              : CONTROL_ENDPOINTS[action]
+              : action === "play" && options.deviceId
+                ? {
+                  url: `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(options.deviceId)}`,
+                  method: "PUT",
+                }
+                : CONTROL_ENDPOINTS[action]
 
-  const response = await fetch(endpoint.url, {
+  let response = await fetch(endpoint.url, {
     method: endpoint.method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -353,6 +366,38 @@ export async function spotifyControl(
           : undefined,
     signal: AbortSignal.timeout(10_000),
   })
+
+  // Se o play falhou por falta de dispositivo ativo (404), tenta despertar o primeiro disponível
+  if (response.status === 404 && (action === "play" || action === "play-context")) {
+    const devices = await getSpotifyDevices(userId).catch(() => null)
+    const candidate = devices?.find((d) => !d.isRestricted && d.id)
+    if (candidate?.id) {
+      if (action === "play-context" && options.contextUri) {
+        response = await fetch(
+          `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(candidate.id)}`,
+          {
+            method: "PUT",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ context_uri: options.contextUri, position_ms: 0 }),
+            signal: AbortSignal.timeout(10_000),
+          },
+        )
+      } else {
+        response = await fetch("https://api.spotify.com/v1/me/player", {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ device_ids: [candidate.id], play: true }),
+          signal: AbortSignal.timeout(10_000),
+        })
+      }
+    }
+  }
 
   if (response.status === 401) await deleteIntegrationProvider(userId, "spotify")
   if (!response.ok && response.status !== 204) throw spotifyRequestFailure(response.status, "Spotify control")

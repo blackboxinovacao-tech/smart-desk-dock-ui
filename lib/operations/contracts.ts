@@ -291,6 +291,47 @@ export const realtimeProductivityControlInputSchema = z.object({
   minutes: z.number().finite().int().min(1).max(180).optional(),
 }).strict()
 
+export const realtimeSpotifyPlayContentInputSchema = z.object({
+  query: z.string().trim().min(1).max(256),
+  type: z.enum(["track", "album", "artist", "playlist"]).default("playlist"),
+}).strict()
+
+export const realtimeHomeAssistantControlInputSchema = z.object({
+  entityId: z.string().trim().min(1).max(256),
+  action: z.enum(["turn_on", "turn_off", "toggle", "set_brightness", "open_cover", "close_cover", "stop_cover"]),
+  brightness: z.number().finite().min(0).max(100).optional(),
+}).strict()
+
+export const realtimeWindyOverlayInputSchema = z.object({
+  overlay: z.enum(["rain", "wind", "temp", "radar", "clouds"]),
+}).strict()
+
+export const realtimeNavigateDockInputSchema = z.object({
+  panel: z.enum(["today", "weather", "productivity", "calendar", "home", "finance", "media", "windy", "night"]),
+}).strict()
+
+export const realtimeToggleNightDockInputSchema = z.object({
+  enabled: z.boolean().optional(),
+}).strict()
+
+export const liveSessionRequestSchema = z.object({
+  sdp: z.string().min(1),
+}).strict()
+
+export const liveSessionResponseSchema = z.object({
+  configured: z.boolean(),
+  model: z.string(),
+  backendModel: z.string(),
+  voice: z.string(),
+  sessionId: z.string().optional(),
+  sdp: z.string().optional(),
+  mock: z.boolean().optional(),
+  error: z.string().optional(),
+  operationError: operationErrorSchema.optional(),
+}).strict()
+
+export type LiveSessionResponse = z.infer<typeof liveSessionResponseSchema>
+
 export const realtimeToolResultSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), data: z.unknown() }).strict(),
   z.object({ ok: z.literal(false), error: z.string(), operationError: operationErrorSchema }).strict(),

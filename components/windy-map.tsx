@@ -33,6 +33,21 @@ export function WindyMap() {
 
   const exit = useCallback(() => setInteractive(false), [])
 
+  // Listen for voice commands to change overlay (e.g. from GPT-Live agent)
+  useEffect(() => {
+    const handleOverlayChange = (e: Event) => {
+      const customEvent = e as CustomEvent<{ overlay: string }>
+      if (customEvent.detail?.overlay) {
+        const targetOverlay = customEvent.detail.overlay as WindyOverlay
+        if (["rain", "wind", "temp", "clouds"].includes(targetOverlay)) {
+          setOverlay(targetOverlay)
+        }
+      }
+    }
+    window.addEventListener("focusdock:windy-overlay", handleOverlayChange)
+    return () => window.removeEventListener("focusdock:windy-overlay", handleOverlayChange)
+  }, [])
+
   // Load weather location from profile if configured
   useEffect(() => {
     async function loadProfileCoords() {
@@ -157,7 +172,7 @@ export function WindyMap() {
                   "min-h-7 rounded-md px-2.5 text-[clamp(0.56rem,1.35vw,0.68rem)] font-medium transition-[background-color,color,transform] active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                   overlay === id
                     ? "bg-accent text-accent-foreground font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
                 aria-pressed={overlay === id}
               >
@@ -171,7 +186,7 @@ export function WindyMap() {
         <div
           className={cn(
             "relative size-full min-h-0 overflow-hidden rounded-xl border border-border/35 bg-card",
-            interactive ? "ring-1 ring-accent/60" : ""
+            interactive ? "ring-1 ring-accent/60" : "",
           )}
         >
           <div ref={wrapperRef} className={cn("size-full", !interactive && "pointer-events-none")}>

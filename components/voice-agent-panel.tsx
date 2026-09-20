@@ -1,44 +1,86 @@
 "use client"
 
-import { AlertCircle, Loader2, Mic, MicOff, PhoneOff, Volume2, Waves } from "lucide-react"
+import { AlertCircle, Cpu, Loader2, Mic, MicOff, PhoneOff, Sparkles, Volume2, Waves } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { useRealtimeAgent, type RealtimeAgentStatus } from "@/hooks/use-realtime-agent"
+import { useLiveAgent, type LiveAgentStatus } from "@/hooks/use-live-agent"
 import { cn } from "@/lib/utils"
 
-const STATUS_TEXT: Record<RealtimeAgentStatus, string> = {
+import { AgentAudioVisualizerAura } from "@/components/ui/agent-audio-visualizer-aura"
+
+const STATUS_TEXT: Record<LiveAgentStatus, string> = {
   idle: "Toque para falar",
-  connecting: "Conectando",
+  connecting: "Conectando ao GPT-Live",
   listening: "Ouvindo",
-  thinking: "Processando",
+  thinking: "Pensando",
+  delegating: "Executando ação...",
   speaking: "Falando",
   error: "Toque para tentar novamente",
 }
 
-function statusIcon(status: RealtimeAgentStatus) {
-  if (status === "connecting" || status === "thinking") return <Loader2 className="size-[clamp(1.25rem,3vw,1.7rem)] animate-spin" />
-  if (status === "speaking") return <Volume2 className="size-[clamp(1.25rem,3vw,1.7rem)]" />
-  if (status === "listening") return <Waves className="size-[clamp(1.25rem,3vw,1.7rem)]" />
-  if (status === "error") return <AlertCircle className="size-[clamp(1.25rem,3vw,1.7rem)]" />
+const TOOL_LABELS: Record<string, string> = {
+  get_current_weather: "Consultando clima...",
+  get_today_events: "Lendo agenda de hoje...",
+  get_upcoming_events: "Buscando próximos eventos...",
+  get_spotify_status: "Consultando Spotify...",
+  spotify_control: "Controlando Spotify...",
+  spotify_play_content: "Iniciando reprodução...",
+  get_home_status: "Lendo casa inteligente...",
+  home_assistant_control: "Acionando Home Assistant...",
+  get_productivity_status: "Consultando foco...",
+  productivity_control: "Ajustando produtividade...",
+  get_finance_summary: "Consultando carteira...",
+  windy_set_overlay: "Alternando radar...",
+  navigate_dock: "Navegando no dock...",
+  toggle_night_dock: "Ajustando modo noturno...",
+}
+
+function statusIcon(status: LiveAgentStatus) {
+  if (status === "connecting" || status === "thinking") {
+    return <Loader2 className="size-[clamp(1.25rem,3vw,1.7rem)] animate-spin text-accent" />
+  }
+  if (status === "delegating") {
+    return <Cpu className="size-[clamp(1.25rem,3vw,1.7rem)] animate-pulse text-accent" />
+  }
+  if (status === "speaking") {
+    return <Volume2 className="size-[clamp(1.25rem,3vw,1.7rem)] text-accent" />
+  }
+  if (status === "listening") {
+    return <Waves className="size-[clamp(1.25rem,3vw,1.7rem)] text-accent" />
+  }
+  if (status === "error") {
+    return <AlertCircle className="size-[clamp(1.25rem,3vw,1.7rem)] text-destructive" />
+  }
   return <Mic className="size-[clamp(1.25rem,3vw,1.7rem)]" />
 }
 
 export function VoiceAgentPanel() {
-  const { error, isConfigured, status, stop, toggle, transcript } = useRealtimeAgent()
+  const { activeTool, backendModel, error, isConfigured, model, status, stop, toggle, transcript } = useLiveAgent()
   const isActive = status !== "idle" && status !== "error"
-  const isBusy = status === "connecting" || status === "thinking"
+  const isBusy = status === "connecting"
 
   return (
-    <section aria-labelledby="voice-heading" className="dock-px flex h-full w-full flex-col items-center justify-between overflow-hidden py-[clamp(0.45rem,1.4vh,0.95rem)]">
+    <section
+      aria-labelledby="voice-heading"
+      className="dock-px flex h-full w-full flex-col items-center justify-between overflow-hidden py-[clamp(0.45rem,1.4vh,0.95rem)]"
+    >
       <div className="flex min-h-[clamp(2.8rem,10vh,4rem)] w-full max-w-[34rem] flex-col items-center justify-center text-center">
-        <h2 id="voice-heading" className="flex items-center gap-2 text-[clamp(0.6rem,1.45vw,0.72rem)] font-medium uppercase tracking-normal text-accent/85">
-          <Mic className="size-[clamp(0.82rem,1.8vw,1rem)]" />
-          <span>Agente</span>
-        </h2>
+        <div className="flex items-center gap-2">
+          <h2
+            id="voice-heading"
+            className="flex items-center gap-1.5 text-[clamp(0.6rem,1.45vw,0.72rem)] font-medium uppercase tracking-wider text-accent"
+          >
+            <Sparkles className="size-[clamp(0.78rem,1.6vw,0.9rem)]" />
+            <span>GPT-Live Cockpit</span>
+          </h2>
+          <span className="rounded-full border border-border/40 bg-secondary/30 px-2 py-0.5 text-[clamp(0.55rem,1.2vw,0.65rem)] font-mono text-muted-foreground/80">
+            {model} + {backendModel}
+          </span>
+        </div>
 
-        <p className="mt-1 max-w-[24rem] text-[clamp(0.62rem,1.45vw,0.75rem)] leading-snug text-muted-foreground/65">
+        <p className="mt-1 max-w-[26rem] text-[clamp(0.62rem,1.45vw,0.75rem)] leading-snug text-muted-foreground/75">
           {isConfigured === false
-            ? "Configure OPENAI_API_KEY para ativar."
-            : "Pergunte, organize ou peça contexto do dia."}
+            ? "Configure sua OPENAI_API_KEY para habilitar a conversa por voz."
+            : "Controle música, luzes, foco, clima e agenda com voz em tempo real."}
         </p>
 
         {error ? (
@@ -48,34 +90,44 @@ export function VoiceAgentPanel() {
         ) : null}
       </div>
 
-      <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-[clamp(0.55rem,1.6vh,0.9rem)]">
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-[clamp(0.45rem,1.4vh,0.85rem)]">
         <button
           type="button"
           onClick={toggle}
           disabled={isBusy}
-          aria-label={isActive ? "Encerrar conversa por voz" : "Iniciar conversa por voz"}
+          aria-label={isActive ? "Encerrar conversa por voz" : "Iniciar conversa com GPT-Live"}
           className={cn(
-            "relative flex aspect-square h-[min(51vh,14.75rem)] min-h-[8.5rem] items-center justify-center rounded-full border transition-colors duration-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-75",
+            "group relative flex aspect-square h-[min(52vh,14.5rem)] min-h-[8.5rem] items-center justify-center rounded-full transition-all duration-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:pointer-events-none disabled:opacity-75",
             isActive
-              ? "border-accent/60 bg-accent/15 text-accent shadow-[0_0_3.4rem_color-mix(in_oklch,var(--accent)_35%,transparent)]"
-              : "border-border/35 bg-secondary/20 text-foreground hover:bg-secondary/40",
-            status === "error" && "border-destructive/60 bg-destructive/10 text-destructive",
+              ? "shadow-[0_0_3.4rem_color-mix(in_oklch,var(--accent)_30%,transparent)]"
+              : "hover:scale-[1.02]",
+            status === "error" && "text-destructive",
           )}
         >
-          <span
+          {/* Visualizador Aura WebGL sempre ativo como núcleo dinâmico do Cockpit */}
+          <div className="absolute inset-0 pointer-events-none flex items-center justify-center overflow-visible">
+            <AgentAudioVisualizerAura
+              state={status}
+              color={status === "delegating" ? "#f59e0b" : status === "error" ? "#ef4444" : "#00e5ff"}
+              size="fill"
+              className="scale-110"
+            />
+          </div>
+
+          <div
             className={cn(
-              "absolute inset-[-0.65rem] rounded-full border opacity-0 transition-opacity",
-              isActive && "border-accent/20 opacity-100",
-              status === "listening" && "animate-pulse",
-              status === "speaking" && "scale-110 border-accent/30 opacity-100",
+              "relative z-10 flex items-center justify-center rounded-full p-3.5 transition-all duration-300 group-hover:scale-105",
+              isActive
+                ? "bg-black/60 backdrop-blur-sm text-foreground shadow-[0_0_2rem_rgba(0,229,255,0.3)] border border-accent/40"
+                : "bg-black/40 backdrop-blur-sm text-foreground/90 border border-white/10 group-hover:border-white/20 group-hover:bg-black/60",
             )}
-            aria-hidden="true"
-          />
-          {statusIcon(status)}
+          >
+            {statusIcon(status)}
+          </div>
         </button>
 
-        <div className="flex h-[clamp(1.7rem,4.6vh,2.2rem)] items-center gap-2 text-[clamp(0.88rem,2.2vw,1.12rem)] font-semibold text-foreground">
-          <span>{STATUS_TEXT[status]}</span>
+        <div className="flex h-[clamp(1.7rem,4.6vh,2.2rem)] items-center gap-2 text-[clamp(0.85rem,2.1vw,1.08rem)] font-semibold text-foreground">
+          <span>{activeTool ? (TOOL_LABELS[activeTool] ?? `Executando ${activeTool}...`) : STATUS_TEXT[status]}</span>
           {isActive ? (
             <Button
               type="button"
@@ -97,18 +149,18 @@ export function VoiceAgentPanel() {
             <div
               key={item.id}
               className={cn(
-                "truncate rounded-md px-2 py-1 text-[clamp(0.62rem,1.45vw,0.76rem)]",
-                item.role === "user" ? "bg-secondary/35 text-muted-foreground" : "bg-accent/10 text-foreground",
+                "truncate rounded-md px-2.5 py-1 text-[clamp(0.62rem,1.45vw,0.76rem)]",
+                item.role === "user" ? "bg-secondary/40 text-muted-foreground" : "bg-accent/10 text-foreground font-medium",
               )}
             >
-              <span className="mr-1 text-muted-foreground/70">{item.role === "user" ? "Voce" : "Agente"}:</span>
+              <span className="mr-1 text-muted-foreground/70">{item.role === "user" ? "Você" : "GPT-Live"}:</span>
               {item.text}
             </div>
           ))
         ) : (
           <div className="flex items-center justify-center gap-2 text-[clamp(0.66rem,1.55vw,0.8rem)] text-muted-foreground/70">
-            {status === "idle" ? <MicOff className="size-4" /> : <Waves className="size-4" />}
-            <span>{status === "idle" ? "Microfone desligado" : "Aguardando fala"}</span>
+            {status === "idle" ? <MicOff className="size-4" /> : <Waves className="size-4 animate-pulse" />}
+            <span>{status === "idle" ? "Toque no microfone para conversar" : "Áudio full duplex ativo"}</span>
           </div>
         )}
       </div>

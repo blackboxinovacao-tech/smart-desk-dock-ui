@@ -129,6 +129,60 @@ export default function Page() {
   }, [activePage, lowPowerMode, nightDockActive, setActivePanel, setLowPowerMode, visiblePanelIds])
 
   useEffect(() => {
+    const handleVoiceNavigate = (event: Event) => {
+      const customEvent = event as CustomEvent<{ panel: string }>
+      const requested = customEvent.detail?.panel
+      if (!requested) return
+
+      if (requested === "night") {
+        setNightDockActive(true)
+        return
+      }
+
+      setNightDockActive(false)
+
+      const panelMap: Record<string, DockPanelId> = {
+        today: "today",
+        voice: "voice",
+        weather: "weather",
+        productivity: "productivity",
+        calendar: "agenda",
+        agenda: "agenda",
+        home: "home-assistant",
+        finance: "finance",
+        media: "spotify",
+        spotify: "spotify",
+        windy: "windy-map",
+      }
+
+      const targetId = panelMap[requested]
+      if (targetId) {
+        const index = visiblePanelIds.indexOf(targetId)
+        if (index >= 0) {
+          scrollToPage(index)
+        }
+      }
+    }
+
+    const handleVoiceToggleNight = (event: Event) => {
+      const customEvent = event as CustomEvent<{ enabled?: boolean }>
+      const explicitlyEnabled = customEvent.detail?.enabled
+      if (explicitlyEnabled !== undefined) {
+        setNightDockActive(explicitlyEnabled)
+      } else {
+        setNightDockActive((prev) => !prev)
+      }
+    }
+
+    window.addEventListener("focusdock:navigate", handleVoiceNavigate)
+    window.addEventListener("focusdock:toggle-night", handleVoiceToggleNight)
+    return () => {
+      window.removeEventListener("focusdock:navigate", handleVoiceNavigate)
+      window.removeEventListener("focusdock:toggle-night", handleVoiceToggleNight)
+    }
+  }, [scrollToPage, visiblePanelIds])
+
+  useEffect(() => {
     const initialIndex = visiblePanelIds.indexOf(config.initialPanelId)
     const safeIndex = initialIndex >= 0 ? initialIndex : 0
     setActivePage(safeIndex)
