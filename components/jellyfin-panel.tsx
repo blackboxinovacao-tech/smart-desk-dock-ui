@@ -3,7 +3,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import Image from "next/image"
-import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Clock3, Play, Search, Star, X } from "lucide-react"
+import {
+  ArrowLeft,
+  Captions,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  Clock3,
+  Headphones,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Search,
+  Star,
+  Sun,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react"
 import { DockDataSourceError, useDockDataSource, useDockRuntime } from "@/components/dock-runtime-provider"
 import { JELLYFIN_AUTH_CHANGED_EVENT } from "@/lib/jellyfin-auth"
 import { cn } from "@/lib/utils"
@@ -12,6 +31,7 @@ import {
   jellyfinMoviesApiResponseSchema,
   type JellyfinIntegrationStatus,
   type JellyfinMovie,
+  type JellyfinPlaybackInfo,
 } from "@/lib/operations/contracts"
 
 type CatalogMode = "recent" | "resume" | "az"
@@ -48,13 +68,79 @@ function MovieArtwork({ movie, backdrop = false }: { movie: JellyfinMovie; backd
   return <Image src={imageUrl} alt="" fill unoptimized sizes={backdrop ? "100vw" : "20vw"} className="object-cover" draggable={false} />
 }
 
+function formatPlayerTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "00:00"
+  const total = Math.floor(seconds)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  if (h > 0) {
+    return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`
+  }
+  return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`
+}
+
 function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; onClose: () => void; isActive: boolean }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const lastProgressAtRef = useRef(0)
   const stoppedRef = useRef(false)
+  const preservedTimeRef = useRef<number | null>(null)
+  const railRef = useRef<HTMLDivElement>(null)
+
   const [error, setError] = useState<string | null>(null)
+  const [isPlaying, setIsPlaying] = useState(true)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [buffered, setBuffered] = useState(0)
+  const [isScrubbing, setIsScrubbing] = useState(false)
+  const [scrubTime, setScrubTime] = useState(0)
+
   const [showControls, setShowControls] = useState(true)
+  const [playbackInfo, setPlaybackInfo] = useState<JellyfinPlaybackInfo | null>(null)
+  const [selectedAudioIndex, setSelectedAudioIndex] = useState<number | null>(null)
+  const [selectedSubtitleIndex, setSelectedSubtitleIndex] = useState<number | null>(null)
+  const [showAudioMenu, setShowAudioMenu] = useState(false)
+  const [showSubtitleMenu, setShowSubtitleMenu] = useState(false)
+
+  const [brightness, setBrightness] = useState(1.0)
+  const [volume, setVolume] = useState(1.0)
+  const [hud, setHud] = useState<{ type: "brightness" | "volume"; value: number } | null>(null)
+  const hudTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const touchStateRef = useRef<{
+    x: number
+    y: number
+    startBrightness: number
+    startVolume: number
+    isLeft: boolean
+    hasMoved: boolean
+    startTime: number
+  } | null>(null)
+
+  // Fetch playback info (audio and subtitle streams)
+  useEffect(() => {
+    fetch(`/api/jellyfin/movies/${movie.id}/playback-info`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: JellyfinPlaybackInfo | null) => {
+        if (!data) return
+        setPlaybackInfo(data)
+        const defaultAudio = data.audioStreams.find((s) => s.isDefault) ?? data.audioStreams[0]
+        if (defaultAudio) setSelectedAudioIndex(defaultAudio.index)
+        const defaultSub = data.subtitleStreams.find((s) => s.isDefault)
+        if (defaultSub) setSelectedSubtitleIndex(defaultSub.index)
+      })
+      .catch(() => undefined)
+  }, [movie.id])
+
+  const streamUrl = useMemo(() => {
+    const params = new URLSearchParams()
+    if (selectedAudioIndex !== null) {
+      params.set("audioStreamIndex", String(selectedAudioIndex))
+    }
+    const qs = params.toString()
+    return `/api/jellyfin/stream/${movie.id}${qs ? `?${qs}` : ""}`
+  }, [movie.id, selectedAudioIndex])
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current) {
@@ -65,13 +151,14 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
 
   const startHideTimer = useCallback(() => {
     clearHideTimer()
+    if (showAudioMenu || showSubtitleMenu || isScrubbing) return
     hideTimerRef.current = setTimeout(() => {
       const video = videoRef.current
       if (video && !video.paused) {
         setShowControls(false)
       }
-    }, 3000)
-  }, [clearHideTimer])
+    }, 3500)
+  }, [clearHideTimer, isScrubbing, showAudioMenu, showSubtitleMenu])
 
   const handleActivity = useCallback(() => {
     setShowControls(true)
@@ -82,6 +169,12 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
     startHideTimer()
     return () => clearHideTimer()
   }, [clearHideTimer, startHideTimer])
+
+  const showHud = useCallback((type: "brightness" | "volume", value: number) => {
+    setHud({ type, value })
+    if (hudTimeoutRef.current) clearTimeout(hudTimeoutRef.current)
+    hudTimeoutRef.current = setTimeout(() => setHud(null), 1200)
+  }, [])
 
   const report = useCallback((event: "start" | "progress" | "stop", video: HTMLVideoElement | null) => {
     void fetch("/api/jellyfin/playback", {
@@ -115,12 +208,17 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        closePlayer()
+        if (showAudioMenu || showSubtitleMenu) {
+          setShowAudioMenu(false)
+          setShowSubtitleMenu(false)
+        } else {
+          closePlayer()
+        }
       }
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [closePlayer])
+  }, [closePlayer, showAudioMenu, showSubtitleMenu])
 
   useEffect(() => {
     if (isActive) return
@@ -152,25 +250,192 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
   function handleLoadedMetadata() {
     const video = videoRef.current
     if (!video) return
+    setDuration(video.duration || 0)
+
+    if (preservedTimeRef.current !== null) {
+      video.currentTime = preservedTimeRef.current
+      preservedTimeRef.current = null
+      void video.play().catch(() => undefined)
+      return
+    }
+
     const resumeAt = movie.playbackPositionTicks / 10_000_000
-    if (resumeAt > 10 && resumeAt < video.duration - 20) video.currentTime = resumeAt
+    if (resumeAt > 10 && resumeAt < video.duration - 20) {
+      video.currentTime = resumeAt
+      setCurrentTime(resumeAt)
+    }
   }
 
   function handleTimeUpdate() {
+    const video = videoRef.current
+    if (!video) return
+
+    if (!isScrubbing) {
+      setCurrentTime(video.currentTime)
+    }
+    if (video.buffered.length > 0) {
+      setBuffered(video.buffered.end(video.buffered.length - 1))
+    }
+
     const now = Date.now()
-    if (now - lastProgressAtRef.current < 10_000) return
-    lastProgressAtRef.current = now
-    report("progress", videoRef.current)
+    if (now - lastProgressAtRef.current >= 10_000) {
+      lastProgressAtRef.current = now
+      report("progress", video)
+    }
   }
+
+  function togglePlayPause() {
+    const video = videoRef.current
+    if (!video) return
+    if (video.paused) {
+      void video.play().catch(() => undefined)
+      setIsPlaying(true)
+      startHideTimer()
+    } else {
+      video.pause()
+      setIsPlaying(false)
+      setShowControls(true)
+      clearHideTimer()
+    }
+  }
+
+  function skip(delta: number) {
+    const video = videoRef.current
+    if (!video) return
+    const next = Math.max(0, Math.min(video.duration || 0, video.currentTime + delta))
+    video.currentTime = next
+    setCurrentTime(next)
+    startHideTimer()
+  }
+
+  // Scrubber drag handlers
+  function calcSeekTime(clientX: number) {
+    const rail = railRef.current
+    if (!rail || duration <= 0) return 0
+    const rect = rail.getBoundingClientRect()
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+    return ratio * duration
+  }
+
+  function handlePointerDown(e: React.PointerEvent) {
+    e.stopPropagation()
+    setIsScrubbing(true)
+    clearHideTimer()
+    const targetTime = calcSeekTime(e.clientX)
+    setScrubTime(targetTime)
+    if (videoRef.current) {
+      videoRef.current.currentTime = targetTime
+    }
+    ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+  }
+
+  function handlePointerMove(e: React.PointerEvent) {
+    if (!isScrubbing) return
+    e.stopPropagation()
+    const targetTime = calcSeekTime(e.clientX)
+    setScrubTime(targetTime)
+    if (videoRef.current) {
+      videoRef.current.currentTime = targetTime
+    }
+  }
+
+  function handlePointerUp(e: React.PointerEvent) {
+    if (!isScrubbing) return
+    e.stopPropagation()
+    const targetTime = calcSeekTime(e.clientX)
+    if (videoRef.current) {
+      videoRef.current.currentTime = targetTime
+      setCurrentTime(targetTime)
+    }
+    setIsScrubbing(false)
+    startHideTimer()
+  }
+
+  // Gestures for Brightness (left) & Volume (right)
+  function handleTouchStart(e: React.TouchEvent) {
+    if (e.touches.length !== 1) return
+    const touch = e.touches[0]
+    touchStateRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      startBrightness: brightness,
+      startVolume: volume,
+      isLeft: touch.clientX < window.innerWidth / 2,
+      hasMoved: false,
+      startTime: Date.now(),
+    }
+  }
+
+  function handleTouchMove(e: React.TouchEvent) {
+    const state = touchStateRef.current
+    if (!state || e.touches.length !== 1) return
+    const touch = e.touches[0]
+    const deltaY = state.y - touch.clientY
+    const deltaX = Math.abs(state.x - touch.clientX)
+
+    if (!state.hasMoved && Math.abs(deltaY) > 12 && Math.abs(deltaY) > deltaX) {
+      state.hasMoved = true
+    }
+
+    if (state.hasMoved) {
+      const step = deltaY / (window.innerHeight * 0.45)
+      if (state.isLeft) {
+        const nextBrightness = Math.min(1.0, Math.max(0.15, state.startBrightness + step))
+        setBrightness(nextBrightness)
+        showHud("brightness", nextBrightness)
+      } else {
+        const nextVolume = Math.min(1.0, Math.max(0.0, state.startVolume + step))
+        setVolume(nextVolume)
+        if (videoRef.current) {
+          videoRef.current.volume = nextVolume
+          videoRef.current.muted = nextVolume === 0
+        }
+        showHud("volume", nextVolume)
+      }
+    }
+  }
+
+  function handleTouchEnd() {
+    const state = touchStateRef.current
+    if (!state) return
+    const elapsed = Date.now() - state.startTime
+    if (!state.hasMoved && elapsed < 320) {
+      setShowControls((prev) => !prev)
+      if (!showControls) startHideTimer()
+    }
+    touchStateRef.current = null
+  }
+
+  function selectAudio(index: number) {
+    if (selectedAudioIndex === index) {
+      setShowAudioMenu(false)
+      return
+    }
+    if (videoRef.current) {
+      preservedTimeRef.current = videoRef.current.currentTime
+    }
+    setSelectedAudioIndex(index)
+    setShowAudioMenu(false)
+    startHideTimer()
+  }
+
+  function selectSubtitle(index: number | null) {
+    setSelectedSubtitleIndex(index)
+    setShowSubtitleMenu(false)
+    startHideTimer()
+  }
+
+  const activeTime = isScrubbing ? scrubTime : currentTime
+  const progressPercent = duration > 0 ? (activeTime / duration) * 100 : 0
+  const bufferPercent = duration > 0 ? (buffered / duration) * 100 : 0
 
   return (
     <section
       aria-label={`Reproduzindo ${movie.name}`}
       onMouseMove={handleActivity}
-      onTouchStart={handleActivity}
-      onClick={handleActivity}
-      onKeyDown={(e) => e.stopPropagation()}
-      onTouchMove={(e) => e.stopPropagation()}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
       className={cn(
         "fixed inset-0 z-[60] flex size-full items-center justify-center overflow-hidden bg-black select-none pointer-events-auto",
         !showControls && "cursor-none"
@@ -178,20 +443,20 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
     >
       <video
         ref={videoRef}
-        src={`/api/jellyfin/stream/${movie.id}`}
+        src={streamUrl}
         poster={movie.backdropUrl ?? movie.imageUrl ?? undefined}
-        controls
         autoPlay
         playsInline
         preload="metadata"
-        controlsList="nodownload"
         className="size-full object-contain"
         onLoadedMetadata={handleLoadedMetadata}
         onPlaying={() => {
+          setIsPlaying(true)
           report("start", videoRef.current)
           startHideTimer()
         }}
         onPause={() => {
+          setIsPlaying(false)
           report("progress", videoRef.current)
           setShowControls(true)
           clearHideTimer()
@@ -199,19 +464,54 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
         onTimeUpdate={handleTimeUpdate}
         onEnded={() => { stop(); onClose() }}
         onError={() => setError("O formato não pôde ser reproduzido neste navegador.")}
+      >
+        {selectedSubtitleIndex !== null && (
+          <track
+            key={`sub-${selectedSubtitleIndex}`}
+            kind="subtitles"
+            src={`/api/jellyfin/subtitles/${movie.id}/${selectedSubtitleIndex}${playbackInfo?.mediaSourceId ? `?mediaSourceId=${encodeURIComponent(playbackInfo.mediaSourceId)}` : ""}`}
+            srcLang="pt"
+            label="Legenda"
+            default
+          />
+        )}
+      </video>
+
+      {/* Brightness filter overlay */}
+      <div
+        className="pointer-events-none absolute inset-0 bg-black transition-opacity duration-75"
+        style={{ opacity: Math.max(0, 1 - brightness) }}
       />
 
-      {/* Top Floating Controls Overlay */}
+      {/* Central HUD indicator for Brightness / Volume */}
+      {hud && (
+        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
+          <div className="flex items-center gap-2.5 rounded-full border border-white/20 bg-black/75 px-5 py-2.5 text-white backdrop-blur-md shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+            {hud.type === "brightness" ? (
+              <Sun className="size-5 text-accent" />
+            ) : hud.value === 0 ? (
+              <VolumeX className="size-5 text-destructive" />
+            ) : (
+              <Volume2 className="size-5 text-accent" />
+            )}
+            <span className="font-mono text-sm font-semibold tabular-nums">
+              {Math.round(hud.value * 100)}%
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Top Controls Overlay */}
       <div
         className={cn(
-          "absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-gradient-to-b from-black/85 via-black/40 to-transparent p-[clamp(0.75rem,2vw,1.25rem)] transition-opacity duration-300",
+          "absolute inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-black/85 via-black/40 to-transparent p-[clamp(0.6rem,1.8vw,1.1rem)] transition-opacity duration-300",
           showControls ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
         )}
       >
         <button
           type="button"
           onClick={closePlayer}
-          className="flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3.5 py-1.5 text-white backdrop-blur-md transition-[background-color,transform] duration-150 hover:bg-black/90 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+          className="flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3.5 py-1.5 text-white backdrop-blur-md transition-all duration-150 hover:bg-black/90 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
           aria-label="Voltar ao catálogo de filmes"
         >
           <ArrowLeft className="size-4" />
@@ -220,14 +520,213 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
           </span>
         </button>
 
+        <div className="flex items-center gap-2">
+          {/* Audio Selector Button */}
+          {playbackInfo && playbackInfo.audioStreams.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowAudioMenu((v) => !v)
+                setShowSubtitleMenu(false)
+                clearHideTimer()
+              }}
+              className={cn(
+                "flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-white backdrop-blur-md transition-all duration-150 active:scale-[0.96] cursor-pointer",
+                showAudioMenu || selectedAudioIndex !== null ? "bg-accent/25 border-accent text-accent" : "bg-black/60 hover:bg-black/90"
+              )}
+              aria-label="Selecionar faixa de áudio"
+            >
+              <Headphones className="size-4" />
+              <span className="text-xs font-medium hidden sm:inline">Áudio</span>
+            </button>
+          )}
+
+          {/* Subtitle Selector Button */}
+          {playbackInfo && playbackInfo.subtitleStreams.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowSubtitleMenu((v) => !v)
+                setShowAudioMenu(false)
+                clearHideTimer()
+              }}
+              className={cn(
+                "flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-white backdrop-blur-md transition-all duration-150 active:scale-[0.96] cursor-pointer",
+                showSubtitleMenu || selectedSubtitleIndex !== null ? "bg-accent/25 border-accent text-accent" : "bg-black/60 hover:bg-black/90"
+              )}
+              aria-label="Selecionar legendas"
+            >
+              <Captions className="size-4" />
+              <span className="text-xs font-medium hidden sm:inline">Legendas</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={closePlayer}
+            className="flex size-8 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur-md transition-all duration-150 hover:bg-black/90 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+            aria-label="Fechar player"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Audio Selector Dropdown Modal */}
+      {showAudioMenu && playbackInfo && (
+        <div className="absolute top-14 right-4 z-40 w-[min(18rem,80vw)] rounded-xl border border-white/20 bg-black/90 p-2 text-white shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
+          <div className="flex items-center justify-between border-b border-white/10 px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <span>Faixas de Áudio</span>
+            <button type="button" onClick={() => setShowAudioMenu(false)} className="hover:text-white">
+              <X className="size-3.5" />
+            </button>
+          </div>
+          <div className="mt-1 flex max-h-48 flex-col gap-1 overflow-y-auto">
+            {playbackInfo.audioStreams.map((stream) => {
+              const active = selectedAudioIndex === stream.index
+              return (
+                <button
+                  key={stream.index}
+                  type="button"
+                  onClick={() => selectAudio(stream.index)}
+                  className={cn(
+                    "flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                    active ? "bg-accent/20 text-accent font-medium" : "hover:bg-white/10 text-white/90"
+                  )}
+                >
+                  <span className="truncate mr-2">{stream.displayTitle}</span>
+                  {active && <Check className="size-3.5 shrink-0 text-accent" />}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Subtitles Selector Dropdown Modal */}
+      {showSubtitleMenu && playbackInfo && (
+        <div className="absolute top-14 right-4 z-40 w-[min(18rem,80vw)] rounded-xl border border-white/20 bg-black/90 p-2 text-white shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
+          <div className="flex items-center justify-between border-b border-white/10 px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <span>Legendas</span>
+            <button type="button" onClick={() => setShowSubtitleMenu(false)} className="hover:text-white">
+              <X className="size-3.5" />
+            </button>
+          </div>
+          <div className="mt-1 flex max-h-48 flex-col gap-1 overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => selectSubtitle(null)}
+              className={cn(
+                "flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                selectedSubtitleIndex === null ? "bg-accent/20 text-accent font-medium" : "hover:bg-white/10 text-white/90"
+              )}
+            >
+              <span>Desativada</span>
+              {selectedSubtitleIndex === null && <Check className="size-3.5 shrink-0 text-accent" />}
+            </button>
+
+            {playbackInfo.subtitleStreams.map((stream) => {
+              const active = selectedSubtitleIndex === stream.index
+              return (
+                <button
+                  key={stream.index}
+                  type="button"
+                  onClick={() => selectSubtitle(stream.index)}
+                  className={cn(
+                    "flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                    active ? "bg-accent/20 text-accent font-medium" : "hover:bg-white/10 text-white/90"
+                  )}
+                >
+                  <span className="truncate mr-2">{stream.displayTitle}</span>
+                  {active && <Check className="size-3.5 shrink-0 text-accent" />}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Center Controls: Skip -10s, Play/Pause, Skip +10s */}
+      <div
+        className={cn(
+          "absolute inset-0 z-20 flex items-center justify-center gap-8 transition-opacity duration-300 pointer-events-none",
+          showControls ? "opacity-100" : "opacity-0"
+        )}
+      >
         <button
           type="button"
-          onClick={closePlayer}
-          className="flex size-9 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur-md transition-[background-color,transform] duration-150 hover:bg-black/90 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
-          aria-label="Fechar player"
+          onClick={() => skip(-10)}
+          className="pointer-events-auto flex size-12 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur-md transition-all duration-150 hover:bg-black/90 active:scale-90"
+          aria-label="Retroceder 10 segundos"
         >
-          <X className="size-4" />
+          <RotateCcw className="size-5" />
         </button>
+
+        <button
+          type="button"
+          onClick={togglePlayPause}
+          className="pointer-events-auto flex size-16 items-center justify-center rounded-full border border-white/30 bg-black/70 text-white backdrop-blur-md shadow-xl transition-all duration-150 hover:scale-105 active:scale-95"
+          aria-label={isPlaying ? "Pausar vídeo" : "Reproduzir vídeo"}
+        >
+          {isPlaying ? <Pause className="size-8 fill-current" /> : <Play className="size-8 ml-0.5 fill-current" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => skip(10)}
+          className="pointer-events-auto flex size-12 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur-md transition-all duration-150 hover:bg-black/90 active:scale-90"
+          aria-label="Avançar 10 segundos"
+        >
+          <RotateCw className="size-5" />
+        </button>
+      </div>
+
+      {/* Bottom Cockpit Scrubber Bar */}
+      <div
+        className={cn(
+          "absolute inset-x-0 bottom-0 z-30 flex flex-col justify-end bg-gradient-to-t from-black/90 via-black/50 to-transparent px-[clamp(0.75rem,2.5vw,1.5rem)] pb-[clamp(0.6rem,1.8vh,1.1rem)] pt-6 transition-opacity duration-300",
+          showControls ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        )}
+      >
+        <div className="flex w-full items-center gap-3">
+          <span className="font-mono text-xs tabular-nums text-white/90 min-w-[3.2rem]">
+            {formatPlayerTime(activeTime)}
+          </span>
+
+          {/* Interactive Scrubber Rail */}
+          <div
+            ref={railRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            className="group relative flex flex-1 h-6 cursor-pointer items-center touch-none"
+          >
+            {/* Base track */}
+            <div className="h-1.5 w-full rounded-full bg-white/20 group-hover:h-2 transition-[height]" />
+
+            {/* Buffer track */}
+            <div
+              className="absolute h-1.5 rounded-full bg-white/30 group-hover:h-2 transition-[height]"
+              style={{ width: `${Math.min(100, Math.max(0, bufferPercent))}%` }}
+            />
+
+            {/* Played progress */}
+            <div
+              className="absolute h-1.5 rounded-full bg-accent group-hover:h-2 transition-[height]"
+              style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }}
+            />
+
+            {/* Scrubber Thumb */}
+            <div
+              className="absolute size-3.5 -ml-1.75 rounded-full bg-white border border-accent shadow-md transition-transform group-hover:scale-125"
+              style={{ left: `${Math.min(100, Math.max(0, progressPercent))}%` }}
+            />
+          </div>
+
+          <span className="font-mono text-xs tabular-nums text-white/60 min-w-[3.5rem] text-right">
+            -{formatPlayerTime(Math.max(0, duration - activeTime))}
+          </span>
+        </div>
       </div>
 
       {error && (

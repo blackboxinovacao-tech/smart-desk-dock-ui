@@ -6,6 +6,8 @@ import {
   fetchJellyfinMovieFilters,
   fetchJellyfinMusic,
   fetchJellyfinMusicFilters,
+  fetchJellyfinPlaybackInfo,
+  fetchJellyfinSubtitle,
   fetchJellyfinVideo,
   type JellyfinConnection,
 } from "@/lib/jellyfin"
@@ -336,4 +338,103 @@ describe("Jellyfin gateway", () => {
     expect(upstreamUrl).toContain("sortBy=ParentIndexNumber%2CIndexNumber%2CSortName")
     expect(upstreamUrl).toContain("includeItemTypes=Audio")
   })
+
+  it("fetches playback info and normalizes audio and subtitle streams", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      MediaStreams: [
+        { Type: "Video", Index: 0, Codec: "h264" },
+        { Type: "Audio", Index: 1, Codec: "aac", Language: "por", DisplayTitle: "Português (AAC 5.1)", IsDefault: true },
+        { Type: "Audio", Index: 2, Codec: "ac3", Language: "eng", DisplayTitle: "English (AC3)", IsDefault: false },
+        { Type: "Subtitle", Index: 3, Codec: "subrip", Language: "por", DisplayTitle: "Português (SRT)", IsDefault: false, SupportsExternalStream: true },
+        { Type: "Subtitle", Index: 4, Codec: "ass", Language: "eng", DisplayTitle: "English (ASS)", IsDefault: false, SupportsExternalStream: false },
+      ],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+
+    const playbackInfo = await fetchJellyfinPlaybackInfo(connection, MOVIE_ID)
+
+    expect(playbackInfo.audioStreams).toHaveLength(2)
+    expect(playbackInfo.audioStreams[0]).toEqual({
+      index: 1,
+      codec: "aac",
+      language: "por",
+      displayTitle: "Português (AAC 5.1)",
+      isDefault: true,
+      isForced: false,
+      type: "Audio",
+    })
+    expect(playbackInfo.subtitleStreams).toHaveLength(2)
+    expect(playbackInfo.subtitleStreams[0]).toEqual({
+      index: 3,
+      codec: "subrip",
+      language: "por",
+      displayTitle: "Português (SRT)",
+      isDefault: false,
+      isForced: false,
+      type: "Subtitle",
+      supportsExternalStream: true,
+    })
+
+    const upstreamUrl = String(fetchMock.mock.calls[0]?.[0])
+    expect(upstreamUrl).toContain(`/Users/${USER_ID}/Items/${MOVIE_ID}`)
+    expect(upstreamUrl).not.toContain("private-token")
+  })
+
+  it("proxies subtitle requests with text/vtt content-type", async () => {
+    const vttContent = "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nHello World!"
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(vttContent, {
+      status: 200,
+      headers: { "Content-Type": "text/vtt; charset=utf-8" },
+    }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+
+    const response = await fetchJellyfinSubtitle(connection, MOVIE_ID, 3)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get("Content-Type")).toContain("text/vtt")
+    const text = await response.text()
+    expect(text).toContain("WEBVTT")
+
+    const [upstreamUrl, init] = fetchMock.mock.calls[0] as [URL, RequestInit]
+    expect(String(upstreamUrl)).toContain(`/Videos/${MOVIE_ID}/Subtitles/3/0/Stream.vtt`)
+    expect(new Headers(init.headers).get("authorization")).toContain("private-token")
+  })
+
+  it("includes audioStreamIndex in video stream request when specified", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), {
+      status: 206,
+      headers: { "Content-Type": "video/mp4", "Content-Range": "bytes 0-2/3" },
+    }))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("JELLYFIN_ALLOWED_HOSTS", "jellyfin.blackboxinovacao.com.br")
+    const connection: JellyfinConnection = {
+      url: SERVER_URL,
+      accessToken: "private-token",
+      jellyfinUserId: USER_ID,
+      deviceId: "focus-dock-test",
+    }
+    const request = new Request(`https://dock.example.com/api/jellyfin/stream/${MOVIE_ID}?audioStreamIndex=2`, {
+      headers: { Range: "bytes=0-2" },
+    })
+
+    await fetchJellyfinVideo(connection, MOVIE_ID, request)
+
+    const [upstreamUrl] = fetchMock.mock.calls[0] as [URL, RequestInit]
+    expect(String(upstreamUrl)).toContain("audioStreamIndex=2")
+  })
 })
+

@@ -171,6 +171,27 @@ export const jellyfinPlaybackEventSchema = z.object({
   muted: z.boolean().default(false),
 }).strict()
 
+export const jellyfinMediaStreamSchema = z.object({
+  index: z.number().int(),
+  type: z.enum(["Audio", "Subtitle", "Video"]),
+  displayTitle: z.string(),
+  language: z.string().nullable().optional(),
+  codec: z.string().nullable().optional(),
+  isDefault: z.boolean().default(false),
+  isForced: z.boolean().default(false),
+  supportsExternalStream: z.boolean().optional(),
+}).strict()
+
+export type JellyfinMediaStream = z.infer<typeof jellyfinMediaStreamSchema>
+
+export const jellyfinPlaybackInfoSchema = z.object({
+  mediaSourceId: z.string().nullable().optional(),
+  audioStreams: z.array(jellyfinMediaStreamSchema).default([]),
+  subtitleStreams: z.array(jellyfinMediaStreamSchema).default([]),
+}).strict()
+
+export type JellyfinPlaybackInfo = z.infer<typeof jellyfinPlaybackInfoSchema>
+
 export type JellyfinMovie = z.infer<typeof jellyfinMovieSchema>
 
 export const jellyfinTrackSchema = z.object({
