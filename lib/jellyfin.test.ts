@@ -384,6 +384,7 @@ describe("Jellyfin gateway", () => {
 
     const upstreamUrl = String(fetchMock.mock.calls[0]?.[0])
     expect(upstreamUrl).toContain(`/Users/${USER_ID}/Items/${MOVIE_ID}`)
+    expect(upstreamUrl).toContain("fields=MediaStreams%2CMediaSources")
     expect(upstreamUrl).not.toContain("private-token")
   })
 

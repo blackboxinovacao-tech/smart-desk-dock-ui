@@ -12,6 +12,7 @@ import {
   Clapperboard,
   Clock3,
   Headphones,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
@@ -141,6 +142,51 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
     const qs = params.toString()
     return `/api/jellyfin/stream/${movie.id}${qs ? `?${qs}` : ""}`
   }, [movie.id, selectedAudioIndex])
+
+  // Reload video pipeline cleanly when audio track changes
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || preservedTimeRef.current === null) return
+
+    const targetTime = preservedTimeRef.current
+    const onCanPlay = () => {
+      video.currentTime = targetTime
+      preservedTimeRef.current = null
+      void video.play().catch(() => undefined)
+      video.removeEventListener("canplay", onCanPlay)
+    }
+
+    video.addEventListener("canplay", onCanPlay)
+    video.load()
+
+    return () => {
+      video.removeEventListener("canplay", onCanPlay)
+    }
+  }, [streamUrl])
+
+  // Activate subtitle track in HTML5 TextTrackList when selected
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+
+    if (selectedSubtitleIndex === null) {
+      for (let i = 0; i < video.textTracks.length; i++) {
+        video.textTracks[i].mode = "disabled"
+      }
+      return
+    }
+
+    const activateTrack = () => {
+      for (let i = 0; i < video.textTracks.length; i++) {
+        video.textTracks[i].mode = "showing"
+      }
+    }
+
+    activateTrack()
+    const timer = setTimeout(activateTrack, 150)
+    return () => clearTimeout(timer)
+  }, [selectedSubtitleIndex])
+
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current) {
@@ -399,9 +445,18 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
     const state = touchStateRef.current
     if (!state) return
     const elapsed = Date.now() - state.startTime
-    if (!state.hasMoved && elapsed < 320) {
-      setShowControls((prev) => !prev)
-      if (!showControls) startHideTimer()
+    if (!state.hasMoved && elapsed < 350) {
+      if (showAudioMenu || showSubtitleMenu) {
+        setShowAudioMenu(false)
+        setShowSubtitleMenu(false)
+      } else {
+        setShowControls((prev) => {
+          const next = !prev
+          if (next) startHideTimer()
+          else clearHideTimer()
+          return next
+        })
+      }
     }
     touchStateRef.current = null
   }
@@ -409,6 +464,7 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
   function selectAudio(index: number) {
     if (selectedAudioIndex === index) {
       setShowAudioMenu(false)
+      startHideTimer()
       return
     }
     if (videoRef.current) {
@@ -433,9 +489,6 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
     <section
       aria-label={`Reproduzindo ${movie.name}`}
       onMouseMove={handleActivity}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
       className={cn(
         "fixed inset-0 z-[60] flex size-full items-center justify-center overflow-hidden bg-black select-none pointer-events-auto",
         !showControls && "cursor-none"
@@ -473,14 +526,39 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
             srcLang="pt"
             label="Legenda"
             default
+            onLoad={(e) => {
+              const el = e.currentTarget as HTMLTrackElement
+              if (el.track) el.track.mode = "showing"
+            }}
           />
         )}
       </video>
 
       {/* Brightness filter overlay */}
       <div
-        className="pointer-events-none absolute inset-0 bg-black transition-opacity duration-75"
+        className="pointer-events-none absolute inset-0 bg-black transition-opacity duration-75 z-5"
         style={{ opacity: Math.max(0, 1 - brightness) }}
+      />
+
+      {/* Video Surface Gesture Layer: Gestures for Brightness (left) & Volume (right), Tap to toggle controls */}
+      <div
+        className="absolute inset-0 z-10 cursor-pointer"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onClick={() => {
+          if (showAudioMenu || showSubtitleMenu) {
+            setShowAudioMenu(false)
+            setShowSubtitleMenu(false)
+            return
+          }
+          setShowControls((prev) => {
+            const next = !prev
+            if (next) startHideTimer()
+            else clearHideTimer()
+            return next
+          })
+        }}
       />
 
       {/* Central HUD indicator for Brightness / Volume */}
@@ -507,10 +585,14 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
           "absolute inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-black/85 via-black/40 to-transparent p-[clamp(0.6rem,1.8vw,1.1rem)] transition-opacity duration-300",
           showControls ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
         )}
+        onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
-          onClick={closePlayer}
+          onClick={(e) => {
+            e.stopPropagation()
+            closePlayer()
+          }}
           className="flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3.5 py-1.5 text-white backdrop-blur-md transition-all duration-150 hover:bg-black/90 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
           aria-label="Voltar ao catálogo de filmes"
         >
@@ -522,48 +604,49 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
 
         <div className="flex items-center gap-2">
           {/* Audio Selector Button */}
-          {playbackInfo && playbackInfo.audioStreams.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowAudioMenu((v) => !v)
-                setShowSubtitleMenu(false)
-                clearHideTimer()
-              }}
-              className={cn(
-                "flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-white backdrop-blur-md transition-all duration-150 active:scale-[0.96] cursor-pointer",
-                showAudioMenu || selectedAudioIndex !== null ? "bg-accent/25 border-accent text-accent" : "bg-black/60 hover:bg-black/90"
-              )}
-              aria-label="Selecionar faixa de áudio"
-            >
-              <Headphones className="size-4" />
-              <span className="text-xs font-medium hidden sm:inline">Áudio</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              setShowAudioMenu((v) => !v)
+              setShowSubtitleMenu(false)
+              clearHideTimer()
+            }}
+            className={cn(
+              "flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-white backdrop-blur-md transition-all duration-150 active:scale-[0.96] cursor-pointer",
+              showAudioMenu || (selectedAudioIndex !== null && playbackInfo && playbackInfo.audioStreams.length > 1) ? "bg-accent/25 border-accent text-accent" : "bg-black/60 hover:bg-black/90"
+            )}
+            aria-label="Selecionar faixa de áudio"
+          >
+            <Headphones className="size-4" />
+            <span className="text-xs font-medium hidden sm:inline">Áudio</span>
+          </button>
 
           {/* Subtitle Selector Button */}
-          {playbackInfo && playbackInfo.subtitleStreams.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowSubtitleMenu((v) => !v)
-                setShowAudioMenu(false)
-                clearHideTimer()
-              }}
-              className={cn(
-                "flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-white backdrop-blur-md transition-all duration-150 active:scale-[0.96] cursor-pointer",
-                showSubtitleMenu || selectedSubtitleIndex !== null ? "bg-accent/25 border-accent text-accent" : "bg-black/60 hover:bg-black/90"
-              )}
-              aria-label="Selecionar legendas"
-            >
-              <Captions className="size-4" />
-              <span className="text-xs font-medium hidden sm:inline">Legendas</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              setShowSubtitleMenu((v) => !v)
+              setShowAudioMenu(false)
+              clearHideTimer()
+            }}
+            className={cn(
+              "flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-white backdrop-blur-md transition-all duration-150 active:scale-[0.96] cursor-pointer",
+              showSubtitleMenu || selectedSubtitleIndex !== null ? "bg-accent/25 border-accent text-accent" : "bg-black/60 hover:bg-black/90"
+            )}
+            aria-label="Selecionar legendas"
+          >
+            <Captions className="size-4" />
+            <span className="text-xs font-medium hidden sm:inline">Legendas</span>
+          </button>
 
           <button
             type="button"
-            onClick={closePlayer}
+            onClick={(e) => {
+              e.stopPropagation()
+              closePlayer()
+            }}
             className="flex size-8 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur-md transition-all duration-150 hover:bg-black/90 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
             aria-label="Fechar player"
           >
@@ -572,52 +655,114 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
         </div>
       </div>
 
+      {/* Backdrop for closing open menus */}
+      {(showAudioMenu || showSubtitleMenu) && (
+        <div
+          className="absolute inset-0 z-35 bg-black/30 backdrop-blur-[2px]"
+          onClick={(e) => {
+            e.stopPropagation()
+            setShowAudioMenu(false)
+            setShowSubtitleMenu(false)
+            startHideTimer()
+          }}
+          onTouchStart={(e) => {
+            e.stopPropagation()
+            setShowAudioMenu(false)
+            setShowSubtitleMenu(false)
+            startHideTimer()
+          }}
+        />
+      )}
+
       {/* Audio Selector Dropdown Modal */}
-      {showAudioMenu && playbackInfo && (
-        <div className="absolute top-14 right-4 z-40 w-[min(18rem,80vw)] rounded-xl border border-white/20 bg-black/90 p-2 text-white shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
+      {showAudioMenu && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          className="absolute top-14 right-4 z-40 w-[min(20rem,85vw)] rounded-xl border border-white/20 bg-neutral-950/95 p-2 text-white shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150 pointer-events-auto"
+        >
           <div className="flex items-center justify-between border-b border-white/10 px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             <span>Faixas de Áudio</span>
-            <button type="button" onClick={() => setShowAudioMenu(false)} className="hover:text-white">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setShowAudioMenu(false)
+                startHideTimer()
+              }}
+              className="hover:text-white p-1 cursor-pointer"
+              aria-label="Fechar menu de áudio"
+            >
               <X className="size-3.5" />
             </button>
           </div>
           <div className="mt-1 flex max-h-48 flex-col gap-1 overflow-y-auto">
-            {playbackInfo.audioStreams.map((stream) => {
-              const active = selectedAudioIndex === stream.index
-              return (
-                <button
-                  key={stream.index}
-                  type="button"
-                  onClick={() => selectAudio(stream.index)}
-                  className={cn(
-                    "flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
-                    active ? "bg-accent/20 text-accent font-medium" : "hover:bg-white/10 text-white/90"
-                  )}
-                >
-                  <span className="truncate mr-2">{stream.displayTitle}</span>
-                  {active && <Check className="size-3.5 shrink-0 text-accent" />}
-                </button>
-              )
-            })}
+            {!playbackInfo ? (
+              <div className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin text-accent" />
+                <span>Carregando faixas...</span>
+              </div>
+            ) : playbackInfo.audioStreams.length === 0 ? (
+              <div className="px-3 py-3 text-xs text-muted-foreground">
+                Áudio padrão do vídeo
+              </div>
+            ) : (
+              playbackInfo.audioStreams.map((stream) => {
+                const active = selectedAudioIndex === stream.index
+                return (
+                  <button
+                    key={stream.index}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      selectAudio(stream.index)
+                    }}
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer",
+                      active ? "bg-accent/20 text-accent font-medium" : "hover:bg-white/10 text-white/90"
+                    )}
+                  >
+                    <span className="truncate mr-2">{stream.displayTitle}</span>
+                    {active && <Check className="size-3.5 shrink-0 text-accent" />}
+                  </button>
+                )
+              })
+            )}
           </div>
         </div>
       )}
 
       {/* Subtitles Selector Dropdown Modal */}
-      {showSubtitleMenu && playbackInfo && (
-        <div className="absolute top-14 right-4 z-40 w-[min(18rem,80vw)] rounded-xl border border-white/20 bg-black/90 p-2 text-white shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
+      {showSubtitleMenu && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          className="absolute top-14 right-4 z-40 w-[min(20rem,85vw)] rounded-xl border border-white/20 bg-neutral-950/95 p-2 text-white shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150 pointer-events-auto"
+        >
           <div className="flex items-center justify-between border-b border-white/10 px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             <span>Legendas</span>
-            <button type="button" onClick={() => setShowSubtitleMenu(false)} className="hover:text-white">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setShowSubtitleMenu(false)
+                startHideTimer()
+              }}
+              className="hover:text-white p-1 cursor-pointer"
+              aria-label="Fechar menu de legendas"
+            >
               <X className="size-3.5" />
             </button>
           </div>
           <div className="mt-1 flex max-h-48 flex-col gap-1 overflow-y-auto">
             <button
               type="button"
-              onClick={() => selectSubtitle(null)}
+              onClick={(e) => {
+                e.stopPropagation()
+                selectSubtitle(null)
+              }}
               className={cn(
-                "flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer",
                 selectedSubtitleIndex === null ? "bg-accent/20 text-accent font-medium" : "hover:bg-white/10 text-white/90"
               )}
             >
@@ -625,23 +770,37 @@ function JellyfinPlayer({ movie, onClose, isActive }: { movie: JellyfinMovie; on
               {selectedSubtitleIndex === null && <Check className="size-3.5 shrink-0 text-accent" />}
             </button>
 
-            {playbackInfo.subtitleStreams.map((stream) => {
-              const active = selectedSubtitleIndex === stream.index
-              return (
-                <button
-                  key={stream.index}
-                  type="button"
-                  onClick={() => selectSubtitle(stream.index)}
-                  className={cn(
-                    "flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
-                    active ? "bg-accent/20 text-accent font-medium" : "hover:bg-white/10 text-white/90"
-                  )}
-                >
-                  <span className="truncate mr-2">{stream.displayTitle}</span>
-                  {active && <Check className="size-3.5 shrink-0 text-accent" />}
-                </button>
-              )
-            })}
+            {!playbackInfo ? (
+              <div className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin text-accent" />
+                <span>Carregando legendas...</span>
+              </div>
+            ) : playbackInfo.subtitleStreams.length === 0 ? (
+              <div className="px-3 py-2 text-xs text-muted-foreground">
+                Nenhuma legenda disponível
+              </div>
+            ) : (
+              playbackInfo.subtitleStreams.map((stream) => {
+                const active = selectedSubtitleIndex === stream.index
+                return (
+                  <button
+                    key={stream.index}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      selectSubtitle(stream.index)
+                    }}
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer",
+                      active ? "bg-accent/20 text-accent font-medium" : "hover:bg-white/10 text-white/90"
+                    )}
+                  >
+                    <span className="truncate mr-2">{stream.displayTitle}</span>
+                    {active && <Check className="size-3.5 shrink-0 text-accent" />}
+                  </button>
+                )
+              })
+            )}
           </div>
         </div>
       )}

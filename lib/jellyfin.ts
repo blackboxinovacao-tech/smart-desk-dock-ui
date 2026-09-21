@@ -560,9 +560,12 @@ export async function fetchJellyfinVideo(connection: JellyfinConnection, itemId:
 }
 
 export async function fetchJellyfinPlaybackInfo(connection: JellyfinConnection, itemId: string): Promise<JellyfinPlaybackInfo> {
+  const query = new URLSearchParams({
+    fields: "MediaStreams,MediaSources",
+  })
   const response = await jellyfinFetch(
     connection.url,
-    `/Users/${encodeURIComponent(connection.jellyfinUserId)}/Items/${encodeURIComponent(itemId)}`,
+    `/Users/${encodeURIComponent(connection.jellyfinUserId)}/Items/${encodeURIComponent(itemId)}?${query}`,
     connection.deviceId,
     connection.accessToken,
   )
