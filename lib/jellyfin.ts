@@ -4,11 +4,14 @@ import { getIntegrationSecret } from "@/lib/integration-secrets"
 import {
   jellyfinMoviesApiResponseSchema,
   jellyfinMusicApiResponseSchema,
+  jellyfinPlaybackInfoSchema,
   type JellyfinMovie,
   type JellyfinMoviesQuery,
   type JellyfinMusicQuery,
   type JellyfinTrack,
   type JellyfinAlbum,
+  type JellyfinPlaybackInfo,
+  type JellyfinMediaStream,
 } from "@/lib/operations/contracts"
 import { OperationFailure, upstreamError } from "@/lib/operations/errors"
 import { parseAllowedJellyfinHosts, validateJellyfinUrl } from "@/lib/operations/jellyfin-policy"
@@ -91,6 +94,28 @@ const upstreamMusicListSchema = z.object({
   TotalRecordCount: z.number().int().nonnegative().default(0),
   StartIndex: z.number().int().nonnegative().default(0),
 }).passthrough()
+
+const upstreamMediaStreamSchema = z.object({
+  Type: z.string().optional(),
+  Index: z.number().int().optional(),
+  DisplayTitle: z.string().nullable().optional(),
+  Language: z.string().nullable().optional(),
+  Codec: z.string().nullable().optional(),
+  IsDefault: z.boolean().optional(),
+  IsForced: z.boolean().optional(),
+  SupportsExternalStream: z.boolean().optional(),
+}).passthrough()
+
+const upstreamMediaSourceSchema = z.object({
+  Id: z.string().optional(),
+  MediaStreams: z.array(upstreamMediaStreamSchema).optional(),
+}).passthrough()
+
+const upstreamPlaybackInfoResponseSchema = z.object({
+  MediaStreams: z.array(upstreamMediaStreamSchema).optional(),
+  MediaSources: z.array(upstreamMediaSourceSchema).optional(),
+}).passthrough()
+
 
 export type JellyfinConnection = {
   url: string
@@ -497,6 +522,9 @@ export async function fetchJellyfinImage(connection: JellyfinConnection, itemId:
 }
 
 export async function fetchJellyfinVideo(connection: JellyfinConnection, itemId: string, request: Request) {
+  const url = new URL(request.url)
+  const audioStreamIndex = url.searchParams.get("audioStreamIndex")
+
   const query = new URLSearchParams({
     static: "false",
     container: "mp4",
@@ -512,6 +540,10 @@ export async function fetchJellyfinVideo(connection: JellyfinConnection, itemId:
     allowAudioStreamCopy: "true",
     requireAvc: "true",
   })
+  if (audioStreamIndex) {
+    query.set("audioStreamIndex", audioStreamIndex)
+  }
+
   const headers = new Headers({ Accept: "video/mp4,video/*" })
   const range = request.headers.get("range")
   if (range) headers.set("Range", range)
@@ -524,6 +556,84 @@ export async function fetchJellyfinVideo(connection: JellyfinConnection, itemId:
     { method: request.method, headers, signal: request.signal },
   )
   if (!response.ok && response.status !== 206) throw jellyfinFailure(response.status, "Reprodução do Jellyfin")
+  return response
+}
+
+export async function fetchJellyfinPlaybackInfo(connection: JellyfinConnection, itemId: string): Promise<JellyfinPlaybackInfo> {
+  const query = new URLSearchParams({
+    fields: "MediaStreams,MediaSources",
+  })
+  const response = await jellyfinFetch(
+    connection.url,
+    `/Users/${encodeURIComponent(connection.jellyfinUserId)}/Items/${encodeURIComponent(itemId)}?${query}`,
+    connection.deviceId,
+    connection.accessToken,
+  )
+  if (!response.ok) throw jellyfinFailure(response.status, "Informações de reprodução do Jellyfin")
+
+  const json = await response.json()
+  const parsed = upstreamPlaybackInfoResponseSchema.safeParse(json)
+  const source = parsed.success ? parsed.data.MediaSources?.[0] : undefined
+  const rawStreams = (parsed.success && parsed.data.MediaStreams && parsed.data.MediaStreams.length > 0)
+    ? parsed.data.MediaStreams
+    : source?.MediaStreams
+
+  const audioStreams: JellyfinMediaStream[] = []
+  const subtitleStreams: JellyfinMediaStream[] = []
+
+  if (rawStreams) {
+    for (const stream of rawStreams) {
+      if (typeof stream.Index !== "number") continue
+      if (stream.Type === "Audio") {
+        audioStreams.push({
+          index: stream.Index,
+          type: "Audio",
+          displayTitle: stream.DisplayTitle ?? stream.Language ?? `Áudio #${stream.Index}`,
+          language: stream.Language ?? null,
+          codec: stream.Codec ?? null,
+          isDefault: Boolean(stream.IsDefault),
+          isForced: Boolean(stream.IsForced),
+        })
+      } else if (stream.Type === "Subtitle") {
+        subtitleStreams.push({
+          index: stream.Index,
+          type: "Subtitle",
+          displayTitle: stream.DisplayTitle ?? stream.Language ?? `Legenda #${stream.Index}`,
+          language: stream.Language ?? null,
+          codec: stream.Codec ?? null,
+          isDefault: Boolean(stream.IsDefault),
+          isForced: Boolean(stream.IsForced),
+          supportsExternalStream: stream.SupportsExternalStream ?? undefined,
+        })
+      }
+    }
+  }
+
+  return jellyfinPlaybackInfoSchema.parse({
+    mediaSourceId: source?.Id ?? null,
+    audioStreams,
+    subtitleStreams,
+  })
+}
+
+export async function fetchJellyfinSubtitle(
+  connection: JellyfinConnection,
+  itemId: string,
+  index: number,
+  mediaSourceId?: string,
+) {
+  const path = mediaSourceId
+    ? `/Videos/${encodeURIComponent(itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${encodeURIComponent(index)}/Stream.vtt`
+    : `/Videos/${encodeURIComponent(itemId)}/Subtitles/${encodeURIComponent(index)}/0/Stream.vtt`
+
+  const response = await jellyfinFetch(
+    connection.url,
+    path,
+    connection.deviceId,
+    connection.accessToken,
+    { headers: { Accept: "text/vtt,text/plain,*/*" } },
+  )
+  if (!response.ok) throw jellyfinFailure(response.status, "Legendas do Jellyfin")
   return response
 }
 
